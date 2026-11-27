@@ -329,4 +329,106 @@ def report_universe(out_dir: Path) -> dict:
     return res
 
 
-REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe}
+RUNS = Path("runs")
+
+
+def report_zones(out_dir: Path) -> dict:
+    """Three zones on a 14-config moving-average family (a past strategy: zones demo only, it never
+    faces the vault): every config logged and counted, the best on development, then a walk-forward
+    pick each validation year using only data before that year."""
+    import pandas as pd
+
+    from be.costs import CostModel
+    from be.data import load_lake
+    from be.engine import run
+    from be.strategies import MovingAverage
+    from be.vector import cagr, sharpe
+    from be.zones import DEV_END, VAL_END, RunLog
+
+    raw = _cut(load_lake(raw=True))
+    real = dict(cash=CASH, costs=CostModel(), min_trade=0.001, cash_rate=0.065)
+    log = RunLog(RUNS / "log.jsonl")
+    configs = [{"window": w, "rebalance": r} for w in (20, 50, 100, 150, 200, 250, 300)
+               for r in (5, 21)]
+    folds = list(zip(pd.date_range(DEV_END, VAL_END, freq=pd.DateOffset(years=1))[:-1],
+                     pd.date_range(DEV_END, VAL_END, freq=pd.DateOffset(years=1))[1:], strict=True))
+    navs, dev_s, val_s = {}, {}, {}
+    for cfg in configs:
+        nav = run(raw, lambda cfg=cfg: MovingAverage(**cfg), **real).nav
+        key = f"{cfg['window']}d/{'weekly' if cfg['rebalance'] == 5 else 'monthly'}"
+        navs[key] = nav
+        dev, val = nav.loc[:DEV_END], nav.loc[DEV_END:]
+        dev_s[key], val_s[key] = sharpe(dev, 0.065), sharpe(val, 0.065)
+        log.record("moving-average", cfg, "dev", {"sharpe_above_cash": round(dev_s[key], 4),
+                                                  "cagr": round(cagr(dev), 4)})
+        log.record("moving-average", cfg, "val", {"sharpe_above_cash": round(val_s[key], 4),
+                                                  "cagr": round(cagr(val), 4)})
+    best = max(dev_s, key=dev_s.get)
+    res = {"zones": f"development {START} - {DEV_END}, validation to {VAL_END} "
+                    f"({len(folds)} yearly folds), vault after that (not loaded)",
+           "trials logged for moving-average": f"{log.trials('moving-average')} distinct configs "
+                                               f"({RUNS / 'log.jsonl'})",
+           "best on development": f"{best}, Sharpe above cash {dev_s[best]:.2f}",
+           "same config on validation": f"Sharpe above cash {val_s[best]:.2f}"}
+    rets, picks = [], []
+    for a, b in folds:
+        pick = max(navs, key=lambda k: sharpe(navs[k].loc[:a], 0.065))
+        picks.append(f"{b:%Y}: {pick}")
+        r = navs[pick].pct_change(fill_method=None)
+        rets.append(r[(r.index > a) & (r.index <= b)])
+    wf = (1 + pd.concat(rets)).cumprod()
+    wf = pd.concat([pd.Series([1.0], [navs[best].loc[:DEV_END].index[-1]]), wf])
+    res["walk-forward picks (best on all data before each fold)"] = ", ".join(picks)
+    res["walk-forward on validation"] = (f"Sharpe above cash {sharpe(wf, 0.065):.2f}, "
+                                         f"{cagr(wf):+.2%} a year")
+    med = float(np.median(list(val_s.values())))
+    res["validation Sharpe across all 14 configs"] = (f"median {med:.2f}, range "
+                                                      f"{min(val_s.values()):.2f} to "
+                                                      f"{max(val_s.values()):.2f}")
+    from be.strategies import EqualWeight
+
+    eq = run(raw, lambda: EqualWeight(rebalance=21), **real).nav
+    eq_d, eq_v = sharpe(eq.loc[:DEV_END], 0.065), sharpe(eq.loc[DEV_END:], 0.065)
+    log.record("equal-weight", {"rebalance": 21}, "val", {"sharpe_above_cash": round(eq_v, 4)})
+    better = sum(val_s[k] > dev_s[k] for k in val_s)
+    res["equal weight, same costs"] = (
+        f"Sharpe above cash {eq_d:.2f} on development, {eq_v:.2f} on validation; configs better "
+        f"on validation than development: {better} of 14")
+    rk = pd.Series(dev_s).rank().corr(pd.Series(val_s).rank())
+    res["rank correlation, development vs validation Sharpe"] = f"{rk:.2f}"
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.1, 1]})
+    ax = axes[0]
+    ax.scatter(list(dev_s.values()), list(val_s.values()), s=40, color=plots.SERIES[0], zorder=3)
+    ax.scatter([dev_s[best]], [val_s[best]], s=90, color=plots.SERIES[1], zorder=4)
+    ax.annotate(f"best on development ({best})", (dev_s[best], val_s[best]),
+                xytext=(0, -60), textcoords="offset points", ha="center", color=plots.TEXT_2,
+                arrowprops={"arrowstyle": "-", "color": plots.MUTED},
+                fontsize=9)
+    lo = min(min(dev_s.values()), min(val_s.values())) - 0.1
+    hi = max(max(dev_s.values()), max(val_s.values())) + 0.1
+    ax.plot([lo, hi], [lo, hi], color=plots.MUTED, lw=1, ls="--")
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ax.set_xlabel("Sharpe above cash, development (2013-2020)")
+    ax.set_ylabel("Sharpe above cash, validation (2020-2024)")
+    ax.set_title("14 configs: development vs validation", loc="left")
+    ax = axes[1]
+    bars = [("best config\n2013-20", dev_s[best], plots.MUTED),
+            ("best config\n2020-24", val_s[best], plots.SERIES[0]),
+            ("median config\n2020-24", med, plots.SERIES[0]),
+            ("equal weight\n2020-24", eq_v, plots.MUTED)]
+    ax.bar(range(4), [v for _, v, _ in bars], 0.6, color=[c for *_, c in bars])
+    for i, (_, v, _) in enumerate(bars):
+        ax.text(i, v + 0.02, f"{v:.2f}", ha="center", color=plots.TEXT, fontsize=10)
+    ax.set_xticks(range(4), [n for n, *_ in bars], fontsize=9)
+    ax.set_ylabel("Sharpe above cash")
+    ax.set_title("Sharpe above cash", loc="left")
+    ax.grid(axis="x", visible=False)
+    fig.subplots_adjust(wspace=0.3)
+    plots.save(fig, out_dir, "zones")
+    return res
+
+
+REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe,
+           "zones": report_zones}

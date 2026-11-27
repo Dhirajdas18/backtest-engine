@@ -17,7 +17,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 - [x] Core loop: a data view that can't see past today, next-open fills, a poisoned-future check
 - [x] Execution: Zerodha delivery costs, slippage and a cap on each day's volume, raw prices with splits and bonuses
 - [x] Point-in-time universe: delistings and the size of survivorship bias
-- [ ] Three zones: development, walk-forward validation and a sealed vault, with every run logged
+- [x] Three zones: development, walk-forward validation and a sealed vault, with every run logged
 - [ ] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
 - [ ] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
 - [ ] Verdict: each vault opened once, predicted range against what happened
@@ -100,11 +100,34 @@ history whenever they had a price, which is what backtesting today's index membe
 - **The rule still beat equal weight on every stock list,** by 0.8–2.5 points a year, before any
   test of whether that gap is real. That test comes with the zones and trial counting.
 
+### 4. The vault is shut by code, and validation was a boom, not a test of the pick
+
+<a href="docs/img/zones.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/zones.png"><img src="docs/img/zones.gif" alt="Sharpe above cash on development against validation for 14 moving-average configs, and Sharpe of the best config, the median config and equal weight" width="720"></picture></a>
+
+The data now has three zones: development (Jan 2013 – Nov 2020), validation (Nov 2020 – Nov 2024, four
+yearly walk-forward folds) and the vault (Nov 2024 – Nov 2026). Loading the lake stops at the end of
+validation unless the call carries a key that only `Vault.open` hands out, and only while it runs.
+A strategy must be frozen (its config hashed and written to `runs/vault.json`) before its vault opens;
+it opens once, and a failed opening still counts. Every run goes to `runs/log.jsonl`; a trial is a
+distinct config, so reruns don't add trials. The demo below uses the moving-average rule, a past
+strategy that never faces the vault: 14 configs (20- to 300-day, weekly or monthly), realistic costs
+as in finding 2, Sharpe above 6.5% cash.
+
+- **14 trials logged.** The best on development was the 250-day rule, monthly: Sharpe 0.39.
+- **The same config made 1.03 on validation, and so did the walk-forward,** which picked 250-day
+  monthly in all four folds using only data before each fold.
+- **That jump is the period, not the pick.** All 14 configs did better on validation than on
+  development; the median made 0.98 and equal weight 0.99 (0.28 on development). Development and
+  validation ranks agreed only loosely (rank correlation 0.44).
+- **So a good validation score says little on its own.** It has to be judged against the market
+  over the same dates and against the number of tries. Turning that into a forecast for the vault
+  is the next step.
+
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```
