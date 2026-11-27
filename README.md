@@ -37,8 +37,7 @@ sealed for later. The leaky version is the usual whole-table backtest with the d
 the open of the day whose close made it.
 
 - **The engine matches a whole-table backtest to 0.007%.** Run daily with fractional shares, its
-  value stayed within 7.2e-05 of the reference (final 6.5208 vs 6.5203). Before delisted stocks
-  were cashed out at their last close, nine dead stocks sat in the book and the gap reached 5.9%.
+  value stayed within 7.2e-05 of the reference (final 6.5208 vs 6.5203).
 - **The poisoned-future check found nothing.** With every day after five cut dates scrambled, no
   decision up to a cut changed. With a deliberate bug that shows the strategy tomorrow's bar, the
   same check fails (test suite).
@@ -64,17 +63,19 @@ only. Same 200-day rule as finding 1, weekly, ₹1 crore, Jan 2013 – Nov 2024.
 - **The engine reproduces moving-average-backtest's first finding.** On mab's own Yahoo data, the
   200-day rule on NIFTY and five large caps came within 0.030 points a year of mab's numbers at
   every stage (signal close, next open, after costs), e.g. NIFTY 8.38% / 8.63% / 7.16% against
-  8.38% / 8.63% / 7.14%. With interest switched off in both, the gap is 0.000: the rest is mab
-  adding 6.5%/252 a trading day where this engine compounds by calendar days.
+  8.38% / 8.63% / 7.14%. With interest switched off in both, the gap is 0.000 on the three series checked
+  (TCS, ITC, RELIANCE), so the rest matches the one convention that differs: mab adds 6.5%/252
+  a trading day where this engine compounds by calendar days.
 - **Raw prices with splits change nothing, as they should.** With fractional shares the raw run
-  matched the adjusted run to 2e-15; with whole shares +17.43% against +17.40%.
+  matched the adjusted run to 4e-15; with whole shares +17.43% against +17.40%.
 - **Costs and slippage took 1.75 points a year.** +17.37% before, +15.62% after; charges came to
   1.01% of NAV a year and slippage to 0.42%. Skipping orders under 0.1% of NAV cut trades from
   70,200 to 25,205 and cost 0.06 points. 6.5% on idle cash gave back 0.72: +16.34% after all.
 - **The rule holds up to about ₹100 crore.** Capped at 1% of a stock's daily volume it made
   +16.33% at ₹1 crore, +16.62% at ₹100 crore, +15.59% at ₹1,000 crore and +12.92% at ₹10,000 crore.
 - **The lake has no dividends, so every result here is short by them.** On mab's five stocks Yahoo's
-  total return beat price return by 0.77% (RELIANCE) to 3.34% (ITC) a year, 2.15% on average.
+  total return beat price return by 0.83% (RELIANCE) to 3.31% (ITC) a year, 2.11% on average
+  (Jan 2013 – Nov 2024).
   Rules that hold stocks less of the time miss less of it.
 
 ### 3. Backtesting on today's 200 names added 9 points a year
@@ -88,11 +89,11 @@ later stopped trading; and the 200 names in the top 200 on the last day, allowed
 history whenever they had a price, which is what backtesting today's index members does.
 
 - **Today's names inflated the rule by 9.23 points a year** (+25.57% against +16.34%), and equal
-  weight by 8.05 (+23.10% against +15.05%). ₹1 grew to 15.0 instead of 6.1. Picking today's names
-  means picking the stocks that grew into the top 200.
+  weight by 8.05 (+23.10% against +15.05%). ₹1 grew to 15.0 instead of 6.1. By construction,
+  today's list holds only stocks that ended in the top 200.
 - **Dropping the dead alone did much less:** +0.23 points for the rule, +0.73 for equal weight. 506
-  stocks were in the top 200 at some point; 64 stopped trading before the end (mergers such as
-  HDFC, failures such as DHFL and Jet Airways, renames such as CASTROL to CASTROLIND). The lake
+  stocks were in the top 200 at some point; 64 stopped trading before the end; the list includes mergers
+  such as HDFC, failures such as DHFL and JETAIRWAYS, and symbol changes such as CASTROL. The lake
   can't tell these apart.
 - **What a dead stock is worth matters less than which stocks you allow.** Cashed out at its last
   close (13 times for the rule), the rule made +16.34%. Assuming half that value cost 0.61 points
@@ -141,6 +142,11 @@ checked on synthetic strategies with a known true Sharpe (0, 0.5 or 1), fat-tail
   best of 10), and its range held only 74–79% of the time with independent tries.
 - **When the tries truly differ, the haircut is cautious:** with edges spread 0.5 ± 0.3, the vault
   beat the forecast by 0.17 (10 configs) and 0.28 (100), while the range still held 89.5–89.7%.
+- **It is less sure when the market changes.** Outside its own assumptions: with volatility
+  clustering (GARCH) the range still held 91.7% (true Sharpe 0.5, 10 configs); when the true edge
+  shifted by a random ±0.5 Sharpe between the past and the vault, it held only 84.6% (10 configs)
+  and 83.9% (100). The synthetic test assumes independent days and a fixed edge, so it checks the
+  arithmetic more than the market.
 - **Two years is short.** Topic 4's best moving-average config scored 0.61 over 11.9 years; with 14
   tries at an average correlation of 0.97 the haircut is only 0.09, and its vault forecast is a
   Sharpe of 0.52 with a 90% range of −0.74 to 1.78, or −13.1% to +31.5% a year above cash. That
@@ -186,7 +192,9 @@ showed.
 The verdict code was committed before any vault was opened. Each frozen strategy's vault (27 Nov
 2024 – 26 Nov 2026) was then opened once through `Vault.open`, running the strategy from 2013 so
 its signals had their history and scoring only the vault days. The openings and results are in
-`runs/vault.json`. Same costs and settings as when frozen; equal weight on the same days for
+`runs/vault.json`; the forecasts are the ones committed before the openings (`runs/forecasts.json`,
+from commit 5d1a019), and the engine, strategy and cost code was unchanged between the freeze and
+the opening. Same costs and settings as when frozen; equal weight on the same days for
 comparison, with a paired test (Jobson-Korkie with Memmel's correction, and a t-test of the daily
 differences).
 
@@ -201,7 +209,8 @@ differences).
   (z +1.18) and delivery rise by 0.06 (z +0.49); reversal trailed by 0.49 (z −4.25).
 - **Three on one shared vault is a small check, not a calibration.** The results move together
   (all three were held to the same two years), so "3 of 3 inside" says the ranges were not too
-  narrow this time; the synthetic test in finding 5 is the evidence that they are calibrated. Two of
+  narrow this time. Finding 5's synthetic test supports the ranges when the edge holds still; if it
+  shifts between past and vault, they are too narrow (84–85% instead of 90%). Two of
   the three came in below their forecasts, and the ranges were wide enough (about ±1.3 Sharpe)
   that only a large miss could have shown up.
 
@@ -221,18 +230,36 @@ committed. `be report costs` also needs moving-average-backtest's `data/prices.p
 
 ## Design
 
-- `src/be/data.py`: `Bars` (open, close, volume, universe as date × symbol tables), synthetic random
-  walks, and the lake loader.
-- `src/be/feed.py`: `View`, the strategy's window on the data, cut at today; `LookAheadError`.
-- `src/be/engine.py`: the day-by-day loop: next-open fills, cash limits, whole shares, a cost in
-  basis points, delisted stocks cashed out at their last close.
-- `src/be/poison.py`: the poisoned-future check.
-- `src/be/vector.py`: whole-table reference backtest (with a `lag` to show the leak), growth and Sharpe.
-- `src/be/strategies.py`: the moving-average rule, as an engine strategy and as a whole table.
+- `src/be/data.py`: `Bars` (open, close, volume, universe, split factor, delivery share as date ×
+  symbol tables), synthetic random walks, the lake loader (stops at the end of validation without a
+  vault key) and mab's Yahoo table.
+- `src/be/feed.py`: `View`, the strategy's window on the data, cut at today, prices adjusted for
+  splits up to today only; `LookAheadError`.
+- `src/be/engine.py`: the day-by-day loop: next-open fills, Zerodha charges and slippage, whole
+  shares, cash limits, interest on cash, skipped tiny orders, a volume cap, splits and bonuses,
+  delisted stocks cashed out at a share of their last close.
+- `src/be/costs.py`: the Zerodha delivery cost model, in rupees per order.
+- `src/be/poison.py`: the poisoned-future check. `src/be/vector.py`: whole-table reference, growth,
+  Sharpe.
+- `src/be/strategies.py`: moving average, equal weight, short-term reversal, delivery rise, 52-week
+  high.
+- `src/be/zones.py`: zone dates, the run log and the vault (freeze, open once).
+- `src/be/forecast.py`, `calibrate.py`: the vault forecast, the paired Sharpe test, synthetic
+  strategies for calibration.
 - `src/be/reports.py`, `plots.py`, `site.py`: report numbers and charts, chart style, the lab page.
-- Conventions: decisions at the close, fills at the next open; growth compounded over calendar
-  days; the vault (27 Nov 2024 onward) is not read before topic 7.
-- Data: NSE daily bhavcopy archive (split- and bonus-adjusted prices, turnover rank), local only.
+  `scripts/mo_dump.py`: momentum-after-costs' own backtest on a lake copy cut before the vault.
+- Conventions: decisions at the close, fills at the next open; growth compounded over calendar days;
+  the lake's vault rows (27 Nov 2024 onward) were not read before topic 7. Two reference sets do
+  reach into those years: moving-average-backtest's Yahoo prices for its reproduction (finding 2), a
+  past strategy only, and NSE's corporate-action list copied by `scripts/mo_dump.py`.
+- Known limits, left as they were when the vaults opened so the results stay comparable: an order
+  for a stock with no opening price is dropped until the next rebalance, not carried; on a split day
+  the volume cap uses the pre-split volume; a sale worth less than the ₹15.34 DP charge can leave
+  cash slightly negative; the Sharpe-gap test annualises by 252 days and `sharpe` subtracts cash as a
+  simple rate (about 0.2 points a year stricter than compounding); finding 1's equal-weight benchmark
+  skips returns across price gaps.
+- Data: NSE daily bhavcopy archive (raw and adjusted prices, turnover rank, delivery share), local
+  only.
 - Charts: every chart is a PNG plus an animated GIF made by `be report`.
 
 Research only, not investment advice. MIT licence.

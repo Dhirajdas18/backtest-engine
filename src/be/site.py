@@ -40,14 +40,21 @@ the strategy the data up to today, never later. Asking for a later day raises an
 strategy that sees only the past makes exactly the same decisions up to the cut.</li>
 <li>Prices are adjusted for splits and bonuses. A stock that stops trading for good is sold at its
 last close; a suspended stock is held and can’t be traded until it trades again.</li>
-<li>No trading costs, slippage or tax yet; growth is compounded over calendar time. Research only,
-not investment advice.</li>
+<li>Costs: Zerodha delivery charges (STT, stamp duty, exchange and SEBI fees, GST, ₹15.34 DP
+charge per stock sold) and 0.05% slippage each side; idle cash earns 6.5% a year. No tax, no
+dividends (the data has none). Growth is compounded over calendar time.</li>
+<li>Data zones: development 2013–2020, validation 2020–2024, and a vault (Nov 2024 – Nov 2026)
+that the code would not load until a frozen strategy opened it, once.</li>
+<li>The synthetic vault assumes independent days and a fixed edge; the real forecasts are too narrow
+if the edge shifts between past and vault. Research only, not investment advice.</li>
 </ul>"""
 
 
 SECTIONS = [
-    ("Engine lab", "Pick a moving-average rule and compare the engine with the leaky version. "
-     "Research only, not investment advice.", lab_section),
+    ("Engine lab", "Compare the engine with a leaky backtest, switch costs and the stock list, "
+     "open a synthetic vault, and see the real vault results. Research only, not investment "
+     "advice.",
+     lab_section),
     ("Method and caveats", "How the engine runs, and what the page leaves out.", method_section),
 ]
 

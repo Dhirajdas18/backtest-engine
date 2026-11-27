@@ -1,0 +1,29 @@
+{
+ "forecasts": {
+  "52-week high": {
+   "haircut": 0.08726745462163535,
+   "high": 1.7409317203657058,
+   "low": -0.7995494325174952,
+   "point": 0.47069114392410527,
+   "ret_high": 0.31512329515003856,
+   "ret_low": -0.1447251772501047
+  },
+  "delivery rise": {
+   "haircut": 0.0709117994224619,
+   "high": 1.6751609725350876,
+   "low": -0.8651641716433862,
+   "point": 0.40499840044585067,
+   "ret_high": 0.32173344327784,
+   "ret_low": -0.16616447762760692
+  },
+  "short-term reversal": {
+   "haircut": 0.09546877620536408,
+   "high": 1.1080217462978865,
+   "low": -1.431921995089894,
+   "point": -0.16195012439600365,
+   "ret_high": 0.26012823612843566,
+   "ret_low": -0.33616970434089677
+  }
+ },
+ "source": "docs/data/strategies.json at commit 5d1a019 (before the verdict code f4bf9ba and the openings)"
+}

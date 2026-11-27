@@ -183,6 +183,10 @@ def report_costs(out_dir: Path) -> dict:
     yrs = (r.nav.index[-1] - r.nav.index[0]).days / 365.25
     slip = (t.shares.abs() * t.price * zer.slippage / (1 + zer.slippage * np.sign(t.shares))).sum()
     per_yr = lambda x: x / r.nav.mean() / yrs  # noqa: E731
+    a_f = run(adj, m, cash=CASH, whole_shares=False).nav
+    r_f = run(raw, m, cash=CASH, whole_shares=False).nav
+    res["raw prices with splits vs adjusted prices, fractional shares"] = (
+        f"largest NAV gap {(r_f / a_f - 1).abs().max():.1e} (relative)")
     res["costs paid, realistic run"] = (
         f"charges {per_yr(t.cost.sum()):.2%} of average NAV a year, slippage {per_yr(slip):.2%}")
     caps = []
@@ -192,11 +196,12 @@ def report_costs(out_dir: Path) -> dict:
         res[f"capacity, Rs {c / 1e7:,.0f} crore, at most 1% of daily volume"] = f"{g:+.2%}"
 
     # 3. dividends the lake leaves out: Yahoo total return minus price return, mab's five stocks
-    yahoo, divs = pd.read_parquet(os.environ["BE_MAB_PRICES"]), {}
+    yahoo = pd.read_parquet(os.environ["BE_MAB_PRICES"]).loc[START:PRE_VAULT_END]  # no vault years
+    divs = {}
     for sym in list(MAB_01)[1:]:  # the five stocks (NIFTY is a price index)
         px = yahoo[["close", "adj_close"]].xs(sym, axis=1, level=1).dropna()
         divs[sym] = cagr(px["adj_close"]) - cagr(px["close"])
-    res["dividends missed by the lake (Yahoo, 2013-2026)"] = (
+    res["dividends missed by the lake (Yahoo, Jan 2013 - Nov 2024)"] = (
         ", ".join(f"{k} {v:.2%}" for k, v in divs.items())
         + f"; average {np.mean(list(divs.values())):.2%} a year")
 
@@ -259,7 +264,8 @@ def report_universe(out_dir: Path) -> dict:
     ever = u.any()
     gone = ever & (last_px < c.index[-1])
     res = {"stocks": f"{int(ever.sum())} ever in the top 200, {int(gone.sum())} of them stopped "
-                     f"trading before {c.index[-1]:%d %b %Y} (mergers, failures, renames)"}
+                     f"trading before {c.index[-1]:%d %b %Y}",
+           "the stocks that stopped trading": ", ".join(sorted(gone[gone].index))}
     unis = {"point in time": u, "point in time, later-dead stocks removed": u & ~gone,
             "today's 200 names, whole history": alive & u.iloc[-1]}
     real = dict(cash=CASH, costs=CostModel(), min_trade=0.001, cash_rate=0.065)
@@ -446,6 +452,8 @@ def report_forecast(out_dir: Path) -> dict:
     runs_each = 1000
     scen = [(sr, n, c) for sr in (0.0, 0.5, 1.0) for n in (1, 10, 100) for c in (0.0, 0.7)]
     scen += [("0.5 ± 0.3", n, 0.0) for n in (10, 100)]
+    hard = [(0.5, 10, 0.0, {"garch": True}), (0.5, 10, 0.0, {"drift": 0.5}),
+            (0.5, 100, 0.0, {"drift": 0.5})]
     rows, res = [], {}
     for sr, n, c in scen:
         out = [trial(rng.normal(0.5, 0.3, n) if isinstance(sr, str) else sr, n, c, rng)
@@ -460,6 +468,13 @@ def report_forecast(out_dir: Path) -> dict:
         res[f"true Sharpe {sr}, {n} configs, correlation {c}"] = (
             f"90% range held {row['cover']:.1%} (naive {row['naive_cover']:.1%}); vault minus "
             f"forecast {row['err']:+.2f} (naive {row['naive_err']:+.2f})")
+    for sr, n, c, opt in hard:  # outside the forecast's own assumptions
+        d = pd.DataFrame([trial(sr, n, c, rng, **opt) for _ in range(runs_each)])
+        name = ("volatility clustering (GARCH)" if "garch" in opt
+                else "edge shifts by ±0.5 in the vault")
+        res[f"harder: {name}, true Sharpe {sr}, {n} configs"] = (
+            f"90% range held {((d.low <= d.vault) & (d.vault <= d.high)).mean():.1%}; vault minus "
+            f"forecast {(d.vault - d.point).mean():+.2f}")
     t = pd.DataFrame(rows)
     res["over all scenarios"] = (f"coverage {t.cover.min():.1%} to {t.cover.max():.1%}, error "
                                  f"{t.err.min():+.2f} to {t.err.max():+.2f}; naive error "
@@ -612,7 +627,8 @@ def report_strategies(out_dir: Path) -> dict:
             if vault.entries[fam]["hash"] != config_hash(fam, params):
                 raise RuntimeError(f"{fam} is frozen with a different config")
         else:
-            vault.freeze(fam, params)
+            vault.freeze(fam, params, forecast={"point": f.point, "low": f.low, "high": f.high,
+                                                "ret_low": f.ret_low, "ret_high": f.ret_high})
         out[fam] = {"params": params, "forecast": {"point": f.point, "low": f.low, "high": f.high,
                                                    "ret_low": f.ret_low, "ret_high": f.ret_high,
                                                    "haircut": f.haircut},
@@ -785,7 +801,9 @@ def report_verdict(out_dir: Path) -> dict:
     from be.zones import VAULT_END, Vault
 
     vault = Vault(RUNS / "vault.json")
-    fcs = {k: v["forecast"] for k, v in json.loads((DATA / "strategies.json").read_text()).items()}
+    # forecasts as committed before the openings (runs/forecasts.json), never the rewritable
+    # docs/data/strategies.json
+    fcs = json.loads((RUNS / "forecasts.json").read_text())["forecasts"]
     raw = load_lake(raw=True)  # stops at the end of validation
     pre = {fam: measure(raw, e["params"], SCORE_FROM, PRE_VAULT_END)["paired"]
            for fam, e in vault.entries.items()}
