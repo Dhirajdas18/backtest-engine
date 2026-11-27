@@ -84,11 +84,18 @@ class Vault:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.entries, indent=1, sort_keys=True, default=str) + "\n")
 
-    def freeze(self, name: str, params: dict) -> str:
+    def freeze(self, name: str, params: dict, forecast: dict | None = None) -> str:
+        """Record the config, the forecast made before the vault, and the code's git commit (the
+        hash covers only the params, so the commit pins what code they ran on)."""
         if name in self.entries:
             raise VaultError(f"{name} is already frozen as {self.entries[name]['hash']}")
+        import subprocess
+
         h = config_hash(name, params)
-        self.entries[name] = {"hash": h, "params": params, "frozen_at": _now()}
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                                check=False).stdout.strip() or None
+        self.entries[name] = {"hash": h, "params": params, "frozen_at": _now(),
+                              "forecast": forecast, "commit": commit}
         self._save()
         return h
 

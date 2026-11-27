@@ -61,3 +61,10 @@ def test_vault_key_lifts_the_cut(tmp_path):
     v = Vault(tmp_path / "vault.json")
     v.freeze("k", {})
     assert v.open("k", {}, lambda key: lake_end(key)) == pd.Timestamp("2026-11-26")
+
+
+def test_freeze_stores_forecast_and_commit(tmp_path):
+    v = Vault(tmp_path / "vault.json")
+    v.freeze("f", {"a": 1}, forecast={"point": 0.4})
+    e = Vault(tmp_path / "vault.json").entries["f"]
+    assert e["forecast"] == {"point": 0.4} and "commit" in e

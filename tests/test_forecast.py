@@ -59,3 +59,10 @@ def test_sharpe_diff_mean_t_matches_formula():
     a, b = rng.normal(0.001, 0.01, 300), rng.normal(0, 0.01, 300)
     d = a - b
     assert sharpe_diff(a, b)["t_mean"] == pytest.approx(d.mean() / (d.std(ddof=1) / np.sqrt(300)))
+
+
+def test_trial_options_vol_clustering_and_edge_drift_run():
+    rng = np.random.default_rng(5)
+    a = trial(0.5, 5, 0.0, rng, garch=True)
+    b = trial(0.5, 5, 0.0, rng, drift=0.5)
+    assert np.isfinite([a["vault"], b["vault"]]).all() and b["true_vault"] != b["true"]
