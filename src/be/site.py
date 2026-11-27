@@ -22,7 +22,10 @@ REPO = "https://github.com/Dhirajdas18/backtest-engine"
 
 
 def lab_section(d: dict) -> str:
-    return LAB.replace("$data", json.dumps(d, separators=(",", ":")))
+    fc = {"emax": d.get("fc", {}).get("emax", {"1": 0})}
+    lab = LAB.replace("$fc", json.dumps(fc, separators=(",", ":")))
+    return lab.replace("$data", json.dumps({k: v for k, v in d.items() if k != "fc"},
+                                           separators=(",", ":")))
 
 
 def method_section(_: dict) -> str:

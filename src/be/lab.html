@@ -52,3 +52,51 @@ so it already knows how the day ended. The scale is logarithmic: each step up is
   draw();
 })();
 </script>
+<h3 id="vault-demo">A synthetic vault you can open</h3>
+<p class="note">Pick a true edge (the Sharpe above cash the strategy really has) and how many configs to
+try. Each try scores its 12 years by luck around that edge; the best is kept. The engine forecasts its
+next 2 years with a haircut for the tries; then open the vault and see. Over many opens, the 90% range
+should hold about 9 times in 10. Synthetic and simplified (normal scores, independent tries).</p>
+<div class="calc">
+  <div class="calc-controls">
+    <label>True edge <select id="v-edge"><option value="0" selected>0 (no skill)</option><option value="0.5">0.5</option><option value="1">1.0</option></select></label>
+    <label>Configs tried <select id="v-n"><option value="1">1</option><option value="10">10</option><option value="100" selected>100</option></select></label>
+    <button type="button" id="v-try">Try configs</button>
+    <button type="button" id="v-open" disabled>Open the vault</button>
+  </div>
+</div>
+<p class="note" id="v-out" aria-live="polite">Press “Try configs”.</p>
+<dl class="stat-grid" id="v-tally"></dl>
+<script>
+(() => {
+  const FC = $fc, el = (id) => document.getElementById(id), Z = 1.6449;
+  const se = (sr, y) => Math.sqrt((1 + sr * sr / 504) / y);
+  const randn = () => { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
+  const f2 = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+  let cur = null;
+  const T = { n: 0, hit: 0, naive: 0, err: 0, nerr: 0 };
+  function tally() {
+    if (!T.n) { el("v-tally").innerHTML = ""; return; }
+    el("v-tally").innerHTML = [["Vaults opened", T.n], ["Range held, with haircut", Math.round(100 * T.hit / T.n) + "%"], ["Range held, no haircut", Math.round(100 * T.naive / T.n) + "%"], ["Average miss, with / without", f2(T.err / T.n) + " / " + f2(T.nerr / T.n)]]
+      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  }
+  el("v-try").addEventListener("click", () => {
+    const edge = +el("v-edge").value, n = +el("v-n").value, s0 = se(edge, 12);
+    let best = -Infinity;
+    for (let i = 0; i < n; i++) best = Math.max(best, edge + s0 * randn());
+    const s = se(best, 12), cut = s * FC.emax[String(n)], point = best - cut;
+    const half = Z * Math.hypot(s, se(point, 2)), nhalf = Z * Math.hypot(s, se(best, 2));
+    cur = { edge, best, point, lo: point - half, hi: point + half, nlo: best - nhalf, nhi: best + nhalf };
+    el("v-out").textContent = `Best of ${n} scored ${f2(best)} on its 12 years. Forecast for the vault: ${f2(point)} after a ${f2(cut)} haircut, 90% range ${f2(cur.lo)} to ${f2(cur.hi)} (with no haircut: ${f2(cur.nlo)} to ${f2(cur.nhi)}).`;
+    el("v-open").disabled = false;
+  });
+  el("v-open").addEventListener("click", () => {
+    const v = cur.edge + se(cur.edge, 2) * randn();
+    T.n++; T.hit += v >= cur.lo && v <= cur.hi; T.naive += v >= cur.nlo && v <= cur.nhi;
+    T.err += v - cur.point; T.nerr += v - cur.best;
+    el("v-out").textContent += ` Vault: ${f2(v)} — ${v >= cur.lo && v <= cur.hi ? "inside" : "outside"} the range.`;
+    el("v-open").disabled = true;
+    tally();
+  });
+})();
+</script>

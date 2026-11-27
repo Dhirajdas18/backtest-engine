@@ -18,7 +18,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 - [x] Execution: Zerodha delivery costs, slippage and a cap on each day's volume, raw prices with splits and bonuses
 - [x] Point-in-time universe: delistings and the size of survivorship bias
 - [x] Three zones: development, walk-forward validation and a sealed vault, with every run logged
-- [ ] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
+- [x] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
 - [ ] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
 - [ ] Verdict: each vault opened once, predicted range against what happened
 
@@ -123,11 +123,35 @@ as in finding 2, Sharpe above 6.5% cash.
   over the same dates and against the number of tries. Turning that into a forecast for the vault
   is the next step.
 
+### 5. The forecast holds 9 times in 10, but two years of vault can't tell much
+
+<a href="docs/img/forecast.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/forecast.png"><img src="docs/img/forecast.gif" alt="Average vault minus forecast and how often the 90% range held, with and without the haircut for tries, on synthetic zero-edge strategies" width="720"></picture></a>
+
+The forecast for a strategy's vault takes the best config's Sharpe above cash before the vault and
+subtracts what luck alone would add when picking the best of N tries: the expected best of N
+normal draws times the Sharpe's sampling error, shrunk by √(1 − ρ) for tries whose returns move
+together (ρ, their average correlation, estimated from the tries). The 90% range adds the sampling
+error of the estimate and of a 2-year vault. Return above cash is that range times volatility. It was
+checked on synthetic strategies with a known true Sharpe (0, 0.5 or 1), fat-tailed daily returns,
+12 years before a 2-year vault, 1, 10 or 100 configs, correlation 0 or 0.7, 1,000 runs each.
+
+- **The range held 88.7–93.6% of the time in every scenario,** and the forecast missed by at most
+  0.05 on average whenever the tries shared one true edge.
+- **Without the haircut, the best of 100 looked 0.75 Sharpe better than it was** (0.43 for the
+  best of 10), and its range held only 74–79% of the time with independent tries.
+- **When the tries truly differ, the haircut is cautious:** with edges spread 0.5 ± 0.3, the vault
+  beat the forecast by 0.17 (10 configs) and 0.28 (100), while the range still held 89.5–89.7%.
+- **Two years is short.** Topic 4's best moving-average config scored 0.61 over 11.9 years; with 14
+  tries at an average correlation of 0.97 the haircut is only 0.09, and its vault forecast is a
+  Sharpe of 0.52 with a 90% range of −0.74 to 1.78, or −13.1% to +31.5% a year above cash. That
+  family never opens a vault (it is a past strategy); the new strategies in topic 6 will.
+- **Try it:** the lab has a synthetic vault you can open as many times as you like.
+
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones, forecast
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```

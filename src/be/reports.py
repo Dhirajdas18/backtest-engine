@@ -430,5 +430,95 @@ def report_zones(out_dir: Path) -> dict:
     return res
 
 
+def report_forecast(out_dir: Path) -> dict:
+    """Calibration of the vault forecast on synthetic strategies with a known true Sharpe, then the
+    forecast for topic 4's moving-average family (a demo: that family never opens a vault)."""
+    import pandas as pd
+
+    from be.calibrate import avg_corr, trial
+    from be.costs import CostModel
+    from be.data import load_lake
+    from be.engine import run
+    from be.forecast import forecast
+    from be.strategies import MovingAverage
+    from be.vector import sharpe
+    from be.zones import RunLog
+
+    rng = np.random.default_rng(0)
+    runs_each = 1000
+    scen = [(sr, n, c) for sr in (0.0, 0.5, 1.0) for n in (1, 10, 100) for c in (0.0, 0.7)]
+    scen += [("0.5 ± 0.3", n, 0.0) for n in (10, 100)]
+    rows, res = [], {}
+    for sr, n, c in scen:
+        out = [trial(rng.normal(0.5, 0.3, n) if isinstance(sr, str) else sr, n, c, rng)
+               for _ in range(runs_each)]
+        d = pd.DataFrame(out)
+        row = {"edge": sr, "n": n, "corr": c,
+               "cover": float(((d.low <= d.vault) & (d.vault <= d.high)).mean()),
+               "naive_cover": float(((d.naive_low <= d.vault) & (d.vault <= d.naive_high)).mean()),
+               "err": float((d.vault - d.point).mean()),
+               "naive_err": float((d.vault - d.obs).mean())}
+        rows.append(row)
+        res[f"true Sharpe {sr}, {n} configs, correlation {c}"] = (
+            f"90% range held {row['cover']:.1%} (naive {row['naive_cover']:.1%}); vault minus "
+            f"forecast {row['err']:+.2f} (naive {row['naive_err']:+.2f})")
+    t = pd.DataFrame(rows)
+    res["over all scenarios"] = (f"coverage {t.cover.min():.1%} to {t.cover.max():.1%}, error "
+                                 f"{t.err.min():+.2f} to {t.err.max():+.2f}; naive error "
+                                 f"{t.naive_err.min():+.2f} to {t.naive_err.max():+.2f} "
+                                 f"({runs_each} runs each, fat-tailed daily returns, 12 years "
+                                 "observed, 2-year vault)")
+
+    # the topic-4 family: forecast only
+    raw = _cut(load_lake(raw=True))
+    real = dict(cash=CASH, costs=CostModel(), min_trade=0.001, cash_rate=0.065)
+    navs = {(w, r): run(raw, lambda w=w, r=r: MovingAverage(w, rebalance=r), **real).nav
+            for w in (20, 50, 100, 150, 200, 250, 300) for r in (5, 21)}
+    srs = {k: sharpe(v, 0.065) for k, v in navs.items()}
+    best = max(srs, key=srs.get)
+    rets = np.array([v.pct_change(fill_method=None).fillna(0).to_numpy() for v in navs.values()])
+    rho = avg_corr(rets)
+    nb = navs[best]
+    years = (nb.index[-1] - nb.index[0]).days / 365.25
+    vol = float(nb.pct_change(fill_method=None).std() * np.sqrt(len(nb) / years))
+    n = RunLog(RUNS / "log.jsonl").trials("moving-average")
+    f = forecast(srs[best], n, years, 2, corr=rho, vol=vol)
+    res["moving-average family, best on all pre-vault data"] = (
+        f"{best[0]}-day, {'weekly' if best[1] == 5 else 'monthly'}: Sharpe above cash "
+        f"{srs[best]:.2f} over {years:.1f} years, {n} trials, average correlation {rho:.2f}")
+    res["its vault forecast (not opened)"] = (
+        f"Sharpe {f.point:.2f} after a {f.haircut:.2f} haircut, 90% range {f.low:.2f} to "
+        f"{f.high:.2f}; return above cash {f.ret_low:+.1%} to {f.ret_high:+.1%} a year")
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
+    labs = [f"{r['n']}" for r in rows if r["edge"] == 0.0 and r["corr"] == 0.0]
+    for ax, key, nkey, ttl, ylab in [
+            (axes[0], "err", "naive_err", "Vault minus forecast, true edge 0",
+             "Sharpe points (0 = right on average)"),
+            (axes[1], "cover", "naive_cover", "How often the 90% range held, true edge 0",
+             "share of runs")]:
+        sel = [r for r in rows if r["edge"] == 0.0 and r["corr"] == 0.0]
+        x = np.arange(len(sel))
+        ax.bar(x - 0.2, [r[nkey] for r in sel], 0.38, color=plots.MUTED, label="no haircut")
+        ax.bar(x + 0.2, [r[key] for r in sel], 0.38, color=plots.SERIES[0], label="with haircut")
+        ax.set_xticks(x, [f"{lab} config{'s' if lab != '1' else ''} tried" for lab in labs])
+        ax.set_title(ttl, loc="left")
+        ax.set_ylabel(ylab)
+        ax.grid(axis="x", visible=False)
+        ax.axhline(0.9 if key == "cover" else 0, color=plots.TEXT, lw=1, ls="--")
+    axes[1].set_ylim(0, 1.0)
+    axes[0].legend(frameon=False, loc="lower left")
+    fig.subplots_adjust(wspace=0.3)
+    plots.save(fig, out_dir, "forecast")
+
+    DATA.mkdir(parents=True, exist_ok=True)
+    from be.forecast import expected_max
+
+    (DATA / "forecast.json").write_text(json.dumps(
+        {"calibration": rows, "emax": {str(k): round(expected_max(k), 6) for k in (1, 10, 100)}},
+        default=str))
+    return res
+
+
 REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe,
-           "zones": report_zones}
+           "zones": report_zones, "forecast": report_forecast}
