@@ -16,7 +16,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 
 - [x] Core loop: a data view that can't see past today, next-open fills, a poisoned-future check
 - [x] Execution: Zerodha delivery costs, slippage and a cap on each day's volume, raw prices with splits and bonuses
-- [ ] Point-in-time universe: delistings and the size of survivorship bias
+- [x] Point-in-time universe: delistings and the size of survivorship bias
 - [ ] Three zones: development, walk-forward validation and a sealed vault, with every run logged
 - [ ] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
 - [ ] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
@@ -77,11 +77,34 @@ only. Same 200-day rule as finding 1, weekly, ₹1 crore, Jan 2013 – Nov 2024.
   total return beat price return by 0.77% (RELIANCE) to 3.34% (ITC) a year, 2.15% on average.
   Rules that hold stocks less of the time miss less of it.
 
+### 3. Backtesting on today's 200 names added 9 points a year
+
+<a href="docs/img/universe.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/universe.png"><img src="docs/img/universe.gif" alt="Growth of one rupee for the 200-day rule on the point-in-time top 200 and on today's 200 names, and growth a year by stock list for the rule and equal weight" width="720"></picture></a>
+
+The same 200-day rule as finding 2, and equal weight in every eligible stock rebalanced monthly,
+both with Zerodha costs, slippage and 6.5% on idle cash, ₹1 crore, Jan 2013 – Nov 2024. Three stock
+lists: the top 200 by turnover at each date (point in time); the same without the stocks that
+later stopped trading; and the 200 names in the top 200 on the last day, allowed over the whole
+history whenever they had a price, which is what backtesting today's index members does.
+
+- **Today's names inflated the rule by 9.23 points a year** (+25.57% against +16.34%), and equal
+  weight by 8.05 (+23.10% against +15.05%). ₹1 grew to 15.0 instead of 6.1. Picking today's names
+  means picking the stocks that grew into the top 200.
+- **Dropping the dead alone did much less:** +0.23 points for the rule, +0.73 for equal weight. 506
+  stocks were in the top 200 at some point; 64 stopped trading before the end (mergers such as
+  HDFC, failures such as DHFL and Jet Airways, renames such as CASTROL to CASTROLIND). The lake
+  can't tell these apart.
+- **What a dead stock is worth matters less than which stocks you allow.** Cashed out at its last
+  close (13 times for the rule), the rule made +16.34%. Assuming half that value cost 0.61 points
+  a year; assuming nothing, 1.24. For equal weight, 0.35 and 0.77.
+- **The rule still beat equal weight on every stock list,** by 0.8–2.5 points a year, before any
+  test of whether that gap is real. That test comes with the zones and trial counting.
+
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```

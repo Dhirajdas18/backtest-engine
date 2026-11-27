@@ -242,4 +242,91 @@ def report_costs(out_dir: Path) -> dict:
     return res
 
 
-REPORTS = {"core": report_core, "costs": report_costs}
+def report_universe(out_dir: Path) -> dict:
+    """Survivorship bias on the engine: the 200-day rule and equal weight, realistic costs, on the
+    point-in-time top 200, on it without stocks that later stopped trading, and on today's 200
+    names; plus what a delisted stock is assumed to be worth."""
+    from dataclasses import replace
+
+    from be.costs import CostModel
+    from be.data import load_lake
+    from be.engine import run
+    from be.strategies import EqualWeight, MovingAverage
+    from be.vector import cagr
+
+    raw = _cut(load_lake(raw=True))
+    c, u = raw.close, raw.in_uni
+    alive = c.notna()
+    last_px = alive[::-1].idxmax()  # last date with a price, per stock
+    ever = u.any()
+    gone = ever & (last_px < c.index[-1])
+    res = {"stocks": f"{int(ever.sum())} ever in the top 200, {int(gone.sum())} of them stopped "
+                     f"trading before {c.index[-1]:%d %b %Y} (mergers, failures, renames)"}
+    unis = {"point in time": u, "point in time, later-dead stocks removed": u & ~gone,
+            "today's 200 names, whole history": alive & u.iloc[-1]}
+    real = dict(cash=CASH, costs=CostModel(), min_trade=0.001, cash_rate=0.065)
+    rules = {"200-day rule": lambda: MovingAverage(200, rebalance=5),
+             "equal weight": lambda: EqualWeight(rebalance=21)}
+    grid, navs = {}, {}
+    for un, x in unis.items():
+        b = replace(raw, in_uni=x)
+        for rn, m in rules.items():
+            r = run(b, m, **real)
+            grid[un, rn] = cagr(r.nav)
+            navs[un, rn] = r.nav
+            out = r.trades[r.trades.date > r.trades.symbol.map(last_px)]
+            res[f"{rn}, {un}"] = (f"{cagr(r.nav):+.2%} a year, worst fall {worst_fall(r.nav):.0%}"
+                                  + (f", {len(out)} delisting cash-outs" if un == "point in time"
+                                     else ""))
+    for rn in rules:
+        res[f"{rn}: survivorship bias"] = (
+            f"today's names {(grid[list(unis)[2], rn] - grid['point in time', rn]) * 100:+.2f} "
+            f"points a year, later-dead removed "
+            f"{(grid[list(unis)[1], rn] - grid['point in time', rn]) * 100:+.2f} points")
+    res["200-day rule minus equal weight"] = ", ".join(
+        f"{un}: {(grid[un, '200-day rule'] - grid[un, 'equal weight']) * 100:+.2f} points"
+        for un in unis)
+    for dv in (0.5, 0.0):
+        g = [cagr(run(raw, m, delist_value=dv, **real).nav) - grid["point in time", rn]
+             for rn, m in rules.items()]
+        res[f"delisted stocks worth {dv:.0%} of last close"] = (
+            f"200-day rule {g[0] * 100:+.2f} points, equal weight {g[1] * 100:+.2f} points")
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.4, 1]})
+    ax = axes[0]
+    for un, lab, col in [(list(unis)[2], "today's 200 names", plots.SERIES[1]),
+                         ("point in time", "point in time", plots.SERIES[0])]:
+        n = navs[un, "200-day rule"] / CASH
+        ax.plot(n.index, n, color=col, lw=2)
+        plots.label_line_end(ax, n.index[-1], n.iloc[-1], f"{lab} {n.iloc[-1]:.1f}x", col)
+    ax.set_xlim(c.index[0], c.index[-1] + pd.Timedelta(days=1150))
+    ax.set_yscale("log")
+    ax.set_yticks([1, 2, 5, 10, 20], ["1x", "2x", "5x", "10x", "20x"])
+    ax.minorticks_off()
+    ax.set_title("200-day rule, ₹1 crore, after costs: which stock list", loc="left")
+    ax.set_ylabel("growth of 1 (log scale)")
+    ax = axes[1]
+    x = np.arange(len(unis))
+    for k, (rn, col) in enumerate([("200-day rule", plots.SERIES[0]),
+                                   ("equal weight", plots.MUTED)]):
+        ax.bar(x + (k - 0.5) * 0.38, [grid[un, rn] * 100 for un in unis], 0.36, color=col, label=rn)
+    ax.set_xticks(x, ["point\nin time", "dead\nremoved", "today's\nnames"])
+    ax.set_ylabel("growth a year (%)")
+    ax.set_title("Growth a year by stock list", loc="left")
+    ax.legend(frameon=False, loc="upper left")
+    ax.grid(axis="x", visible=False)
+    fig.subplots_adjust(wspace=0.3)
+    plots.save(fig, out_dir, "universe")
+
+    curves, stats = {}, {}
+    for win in WINDOWS:
+        b = replace(raw, in_uni=unis[list(unis)[2]])
+        nav = (navs[list(unis)[2], "200-day rule"] if win == 200
+               else run(b, lambda win=win: MovingAverage(win, rebalance=5), **real).nav)
+        curves[str(win)] = [round(float(v), 4) for v in (nav / CASH).resample("W-FRI").last()]
+        stats[str(win)] = [round(cagr(nav), 4), round(worst_fall(nav), 4)]
+    (DATA / "universe.json").write_text(json.dumps({"curves": curves, "stats": stats}))
+    return res
+
+
+REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe}
