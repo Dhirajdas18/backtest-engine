@@ -1,4 +1,4 @@
-"""Daily bars: synthetic paths for tests, or a local NSE bhavcopy lake (BE_LAKE_DIR/panel.parquet)."""
+"""Daily bars: synthetic paths for tests, or a local NSE bhavcopy lake (BE_LAKE_DIR)."""
 
 import os
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ class Bars:
 
 
 def synthetic(n_days: int = 750, n_stocks: int = 20, seed: int = 0) -> Bars:
-    """Zero-edge random walks: 18% vol a year, no drift; open = previous close with overnight noise."""
+    """Zero-edge random walks: 18% vol a year, no drift; open = last close + overnight noise."""
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range("2010-01-01", periods=n_days)
     cols = [f"S{i:02d}" for i in range(n_stocks)]
@@ -34,7 +34,7 @@ def synthetic(n_days: int = 750, n_stocks: int = 20, seed: int = 0) -> Bars:
 
 
 def load_lake(lake_dir: str | Path | None = None) -> Bars:
-    """Split- and bonus-adjusted open/close, volume and the point-in-time universe flag from the lake."""
+    """Split/bonus-adjusted open and close, volume and the point-in-time universe flag."""
     lake_dir = lake_dir or os.environ.get("BE_LAKE_DIR")
     if not lake_dir:
         raise FileNotFoundError("set BE_LAKE_DIR to a bhavcopy lake folder with panel.parquet")

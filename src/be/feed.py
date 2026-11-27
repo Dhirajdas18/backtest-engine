@@ -1,4 +1,4 @@
-"""What a strategy is allowed to see on a given day: everything up to and including today's close."""
+"""What a strategy may see on a given day: everything up to and including today's close."""
 
 import pandas as pd
 
