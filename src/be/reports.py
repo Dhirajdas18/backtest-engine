@@ -658,6 +658,151 @@ def report_strategies(out_dir: Path) -> dict:
     return res
 
 
+def _excess(nav):
+    r = nav.pct_change(fill_method=None).dropna()
+    days = nav.index.to_series().diff().dt.days.loc[r.index]
+    return r - (1.065 ** (days / 365) - 1)
+
+
+def measure(bars, params: dict, start, end) -> dict:
+    """Rebuild a frozen strategy from its params, run it from the first day (signals need history)
+    and score [start, end] against equal weight on the same dates."""
+    import inspect
+
+    import pandas as pd
+
+    import be.strategies as strategies
+    from be.costs import CostModel
+    from be.engine import run
+    from be.forecast import sharpe_diff
+    from be.strategies import EqualWeight
+    from be.vector import cagr, sharpe
+
+    cls = getattr(strategies, params["strategy"])
+    cfg = {k: params[k] for k in inspect.signature(cls).parameters if k in params}
+    kw = dict(cash=params["cash"], costs=CostModel(), min_trade=params["min_trade"],
+              cash_rate=params["cash_rate"], whole_shares=params["whole_shares"])
+    out = {}
+    for name, make in (("strategy", lambda: cls(**cfg)), ("equal weight", lambda: EqualWeight(21))):
+        nav = run(bars, make, **kw).nav
+        prev = nav.loc[:pd.Timestamp(start) - pd.Timedelta(days=1)]
+        part = pd.concat([prev.iloc[-1:], nav.loc[start:end]])  # from the close before start
+        ex = _excess(part)
+        yrs = (part.index[-1] - part.index[0]).days / 365.25
+        out[name] = {"sharpe": sharpe(part, 0.065),
+                     "excess_return": float(ex.mean() * len(ex) / yrs),
+                     "cagr": float(cagr(part)), "worst_fall": worst_fall(part), "years": yrs,
+                     "weekly": [round(float(v), 4) for v in
+                                (part / part.iloc[0]).resample("W-FRI").last()],
+                     "ex": ex}
+    out["paired"] = sharpe_diff(out["strategy"]["ex"], out["equal weight"]["ex"])
+    for k in ("strategy", "equal weight"):
+        out[k].pop("ex")
+    return out
+
+
+VAULT_START = "2024-11-27"
+
+
+def _verdict_outputs(results: dict, fcs: dict, pre: dict, out_dir: Path) -> dict:
+    """Printed lines, chart and lab data from vault results (also used on a dry run)."""
+    res, rows = {}, {}
+    for fam, r in results.items():
+        f, s_, e = fcs[fam], r["strategy"], r["equal weight"]
+        inside = f["low"] <= s_["sharpe"] <= f["high"]
+        rin = f["ret_low"] <= s_["excess_return"] <= f["ret_high"]
+        p = r["paired"]
+        rows[fam] = {"forecast": f, "actual": s_["sharpe"], "inside": inside,
+                     "ret": s_["excess_return"], "ret_inside": rin, "ew": e["sharpe"],
+                     "weekly": s_["weekly"], "ew_weekly": e["weekly"], "paired": p,
+                     "pre_paired": pre[fam]}
+        res[f"{fam}: vault"] = (
+            f"Sharpe above cash {s_['sharpe']:.2f} against forecast {f['point']:.2f} (90% range "
+            f"{f['low']:.2f} to {f['high']:.2f}: {'inside' if inside else 'outside'}); return "
+            f"above cash {s_['excess_return']:+.1%} a year (range {f['ret_low']:+.1%} to "
+            f"{f['ret_high']:+.1%}: {'inside' if rin else 'outside'}); {s_['cagr']:+.1%} a year, "
+            f"worst fall {s_['worst_fall']:.0%}")
+        res[f"{fam}: against equal weight"] = (
+            f"vault: Sharpe {s_['sharpe']:.2f} vs {e['sharpe']:.2f}, gap {p['sr_gap']:+.2f}, z "
+            f"{p['z']:+.2f}, mean-difference t {p['t_mean']:+.2f}, correlation {p['corr']:.2f}; "
+            f"before the vault: gap {pre[fam]['sr_gap']:+.2f}, z {pre[fam]['z']:+.2f}")
+    n_in = sum(r["inside"] for r in rows.values())
+    e0 = next(iter(results.values()))["equal weight"]
+    res["equal weight in the vault"] = (f"Sharpe above cash {e0['sharpe']:.2f}, {e0['cagr']:+.1%} "
+                                        f"a year, worst fall {e0['worst_fall']:.0%}")
+    res["inside the 90% range"] = (f"{n_in} of {len(rows)} (one shared 2-year vault: the results "
+                                   "are correlated, so this is a small-sample check, not a "
+                                   "calibration test)")
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.3, 1]})
+    ax = axes[0]
+    for (fam, r), col in zip(rows.items(), plots.SERIES, strict=False):
+        y = r["weekly"]
+        ax.plot(range(len(y)), y, color=col, lw=2)
+        plots.label_line_end(ax, len(y) - 1, y[-1], f"{fam} {y[-1]:.2f}x", col)
+    ew = next(iter(rows.values()))["ew_weekly"]
+    ax.plot(range(len(ew)), ew, color=plots.MUTED, lw=1.5)
+    plots.label_line_end(ax, len(ew) - 1, ew[-1], f"equal weight {ew[-1]:.2f}x", plots.MUTED)
+    ax.set_xlim(0, len(ew) * 1.45)
+    marks = ((0, "start"), (52, "1 year"), (104, "2 years"))
+    ticks = [(t, lab) for t, lab in marks if t < len(ew)]
+    ax.set_xticks([t for t, _ in ticks], [lab for _, lab in ticks])
+    ax.set_title("The vault: growth of 1 after costs", loc="left")
+    ax.set_ylabel("growth of 1")
+    ax = axes[1]
+    for i, r in enumerate(rows.values()):
+        f = r["forecast"]
+        ax.plot([f["low"], f["high"]], [i, i], color=plots.SERIES[i], lw=6, solid_capstyle="butt",
+                alpha=0.45)
+        ax.plot([f["point"]], [i], "|", color=plots.TEXT, ms=14, mew=2)
+        ax.plot([r["actual"]], [i], "o", color=plots.SERIES[i], ms=9, mec=plots.TEXT)
+        ax.text(max(f["high"], r["actual"]) + 0.08, i, f"{r['actual']:.2f}", va="center",
+                color=plots.TEXT, fontsize=10)
+    ax.axvline(0, color=plots.MUTED, lw=1)
+    ax.set_yticks(range(len(rows)), list(rows))
+    ax.set_ylim(-0.6, len(rows) - 0.4)
+    ax.invert_yaxis()
+    ax.set_xlabel("Sharpe above cash: range and forecast (bar, tick) vs vault (dot)")
+    ax.set_title("Forecast against the vault", loc="left")
+    ax.grid(axis="y", visible=False)
+    fig.subplots_adjust(wspace=0.45)
+    plots.save(fig, out_dir, "verdict")
+    return res, rows
+
+
+def report_verdict(out_dir: Path) -> dict:
+    """Open each frozen strategy's vault once (2024-11-27 to 2026-11-26) and compare it with its
+    forecast and with equal weight. An opened vault is never reopened: results come from
+    runs/vault.json."""
+    from be.data import load_lake
+    from be.zones import VAULT_END, Vault
+
+    vault = Vault(RUNS / "vault.json")
+    fcs = {k: v["forecast"] for k, v in json.loads((DATA / "strategies.json").read_text()).items()}
+    raw = load_lake(raw=True)  # stops at the end of validation
+    pre = {fam: measure(raw, e["params"], SCORE_FROM, PRE_VAULT_END)["paired"]
+           for fam, e in vault.entries.items()}
+
+    def opening(params):
+        def fn(key):
+            bars = load_lake(raw=True, key=key)
+            if f"{bars.close.index[-1]:%Y-%m-%d}" != VAULT_END:
+                raise RuntimeError(f"lake ends {bars.close.index[-1]:%Y-%m-%d}, not {VAULT_END}")
+            return measure(bars, params, VAULT_START, VAULT_END)
+        return fn
+
+    results = {}
+    for fam, e in vault.entries.items():
+        if "opened_at" not in e:
+            vault.open(fam, e["params"], opening(e["params"]))
+        results[fam] = vault.entries[fam]["result"]
+    res, rows = _verdict_outputs(results, fcs, pre, out_dir)
+    res["opened"] = ", ".join(f"{k} at {v['opened_at']}" for k, v in vault.entries.items())
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "verdict.json").write_text(json.dumps(rows, default=str))
+    return res
+
+
 REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe,
            "zones": report_zones, "forecast": report_forecast,
-           "strategies": report_strategies}
+           "strategies": report_strategies, "verdict": report_verdict}

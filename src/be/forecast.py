@@ -43,3 +43,21 @@ def forecast(sr_obs: float, n: int, years_obs: float, years_vault: float, corr: 
     if vol is not None:
         f.ret_low, f.ret_high = f.low * vol, f.high * vol
     return f
+
+
+def sharpe_diff(r1, r2, per_year: int = 252) -> dict:
+    """Paired comparison of two strategies' daily excess returns over the same days: yearly Sharpe
+    gap with Jobson-Korkie's z (Memmel's correction), and the t of the mean daily difference."""
+    import numpy as np
+
+    r1, r2 = np.asarray(r1, float), np.asarray(r2, float)
+    t = len(r1)
+    s1, s2 = r1.mean() / r1.std(ddof=1), r2.mean() / r2.std(ddof=1)
+    rho = float(np.corrcoef(r1, r2)[0, 1]) if np.std(r1 - r2) > 0 else 1.0
+    var = (2 - 2 * rho + 0.5 * (s1**2 + s2**2 - 2 * s1 * s2 * rho**2)) / t
+    d = r1 - r2
+    sd = d.std(ddof=1)
+    return {"sr_gap": float((s1 - s2) * sqrt(per_year)),
+            "z": float((s1 - s2) / sqrt(var)) if var > 0 else 0.0,
+            "t_mean": float(d.mean() / (sd / sqrt(t))) if sd > 0 else 0.0,
+            "corr": rho}

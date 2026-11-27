@@ -35,3 +35,27 @@ def test_zero_edge_coverage_near_90():
     hits = [(lambda t: t["low"] <= t["vault"] <= t["high"])(trial(0.0, 20, 0.0, rng))
             for _ in range(400)]
     assert 0.85 <= np.mean(hits) <= 0.96
+
+
+def test_sharpe_diff_zero_for_identical_and_unit_sd_under_null():
+    from be.forecast import sharpe_diff
+
+    rng = np.random.default_rng(2)
+    r = rng.normal(0.0004, 0.01, 500)
+    assert sharpe_diff(r, r)["z"] == pytest.approx(0, abs=1e-9)
+    zs = []
+    for _ in range(600):
+        c = rng.standard_normal(500)
+        a = 0.0004 + 0.01 * (np.sqrt(0.5) * c + np.sqrt(0.5) * rng.standard_normal(500))
+        b = 0.0004 + 0.01 * (np.sqrt(0.5) * c + np.sqrt(0.5) * rng.standard_normal(500))
+        zs.append(sharpe_diff(a, b)["z"])
+    assert 0.88 < np.std(zs) < 1.12 and abs(np.mean(zs)) < 0.12
+
+
+def test_sharpe_diff_mean_t_matches_formula():
+    from be.forecast import sharpe_diff
+
+    rng = np.random.default_rng(3)
+    a, b = rng.normal(0.001, 0.01, 300), rng.normal(0, 0.01, 300)
+    d = a - b
+    assert sharpe_diff(a, b)["t_mean"] == pytest.approx(d.mean() / (d.std(ddof=1) / np.sqrt(300)))
