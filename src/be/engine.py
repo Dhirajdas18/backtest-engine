@@ -49,10 +49,19 @@ def run(
     strat = make_strategy()
     shares = np.zeros(len(cols))
     last = np.full(len(cols), np.nan)  # last known close, for valuing a stock with no print
+    # a stock past its final print ever (delisted, merged) is cashed out at its last close; one
+    # that trades again later (a suspension) stays held and can't be traded meanwhile
+    traded = ~np.isnan(cl)
+    final = np.where(traded.any(axis=0), len(idx) - 1 - np.argmax(traded[::-1], axis=0), -1)
     pending: np.ndarray | None = None
     navs, targets, trades = [], {}, []
 
     for i in range(i0, i1):
+        gone = (shares != 0) & (final < i)
+        for j in np.flatnonzero(gone):
+            cash += shares[j] * last[j] * (1 - fee)
+            trades.append((idx[i], cols[j], -shares[j], last[j], abs(shares[j]) * last[j] * fee))
+            shares[j] = 0
         if pending is not None:
             px = op[i]
             ok = ~np.isnan(px)

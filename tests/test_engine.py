@@ -80,3 +80,12 @@ def test_bad_targets_raise():
         run(B3, once({"A": 0.8, "B": 0.4}))
     with pytest.raises(ValueError, match="long-only"):
         run(B3, once({"A": -0.1}))
+
+
+def test_delisted_stock_cashed_at_last_close():
+    b = bars([[10, 20], [10, 20], [np.nan, 20], [np.nan, 20]],
+             [[10, 20], [12, 20], [np.nan, 20], [np.nan, 20]])  # A never trades after day 1
+    r = run(b, once({"A": 1.0}), cash=1000)
+    assert r.trades["shares"].tolist() == [100, -100]
+    assert r.trades["price"].tolist() == [10, 12]
+    assert list(r.nav) == [1000, 1200, 1200, 1200]

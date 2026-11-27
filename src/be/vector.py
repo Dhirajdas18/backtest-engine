@@ -10,7 +10,8 @@ def vector_backtest(bars, weights: pd.DataFrame, lag: int = 1) -> pd.Series:
     """NAV at each close, starting at 1, rebalanced to `weights` at every open, no costs."""
     o, c = bars.open, bars.close
     w = weights.shift(lag).fillna(0.0)
-    open_to_open = (o.shift(-1) / o - 1).fillna(0.0)
+    # no open tomorrow (delisted or suspended): the position ends at today's close
+    open_to_open = (o.shift(-1).fillna(c) / o - 1).fillna(0.0)
     nav_open = np.cumprod(np.r_[1.0, 1 + (w * open_to_open).sum(axis=1).to_numpy()[:-1]])
     intraday = (w * (c / o - 1).fillna(0.0)).sum(axis=1).to_numpy()
     return pd.Series(nav_open * (1 + intraday), c.index, name="nav")

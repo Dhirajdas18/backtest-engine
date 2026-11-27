@@ -1,0 +1,43 @@
+<div class="calc">
+  <div class="calc-controls">
+    <label>Moving-average rule <select id="be-win"><option value="50">50-day</option><option value="100">100-day</option><option value="200" selected>200-day</option></select></label>
+  </div>
+</div>
+<p class="note" id="be-status" aria-live="polite"></p>
+<dl class="stat-grid" id="be-stats"></dl>
+<h3>Growth of ₹1: the engine against the same rule with one missing shift</h3>
+<p class="note">How to read it: the rule holds every eligible stock whose price is above its
+moving average. The engine decides at each close and buys at the next morning’s open. The leaky
+version uses the same decisions but trades at the open of the day whose close made the decision,
+so it already knows how the day ended. The scale is logarithmic: each step up is ten times more.</p>
+<div id="be-growth" class="sim-chart tall" role="img" aria-label="Growth of one rupee for the engine and for the leaky version of the moving-average rule"></div>
+<script>
+(() => {
+  const D = $data;
+  const el = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const cfg = { displaylogo: false, responsive: true };
+  const narrow = () => el("be-growth").clientWidth < 560;
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (["50", "100", "200"].includes(h.get("rule"))) el("be-win").value = h.get("rule");
+  const pct = (v, dp = 1) => (v < 0 ? "−" : "") + Math.abs(100 * v).toFixed(dp) + "%";
+  function draw() {
+    const win = el("be-win").value, C = D.curves[win];
+    history.replaceState(null, "", "#rule=" + win);
+    const S = D.stats[win];  // from daily values, as printed by be report core
+    el("be-stats").innerHTML = [["Engine, growth a year", pct(S.honest[0])], ["Engine, worst fall", pct(S.honest[1], 0)], ["Leaky, growth a year", pct(S.leaky[0])], ["Leaky, worst fall", pct(S.leaky[1], 0)]]
+      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+    el("be-status").textContent = `${win}-day rule, ${D.dates[0].slice(0, 7)} to ${D.dates[D.dates.length - 1].slice(0, 7)}, weekly values on the chart. Poisoned-future check on the engine: ${D.poison === "clean" ? "no decision changed when the future was scrambled" : "a leak was found"}.`;
+    const tr = (y, nm, c, w) => ({ x: D.dates, y, name: nm, mode: "lines", line: { color: c, width: w }, hovertemplate: `${nm}: ₹%{y:,.2f}<extra></extra>` });
+    Plotly.react("be-growth", [tr(C.leaky, "one missing shift", css("--accent-2"), 1.6), tr(C.honest, "engine", css("--accent"), 2.4)], {
+      paper_bgcolor: css("--surface"), plot_bgcolor: css("--surface"), hovermode: "x unified",
+      font: { family: getComputedStyle(document.body).fontFamily, color: css("--text-2"), size: 12 },
+      legend: narrow() ? { orientation: "h", x: 0, y: -0.15, yanchor: "top" } : { orientation: "h", y: 1.02, yanchor: "bottom", x: 0 },
+      margin: { l: 72, r: 16, t: narrow() ? 24 : 48, b: narrow() ? 96 : 40 },
+      xaxis: { gridcolor: css("--grid") },
+      yaxis: { type: "log", title: { text: "₹1 grows to" }, tickvals: [1, 2, 5, 10, 100, 1000, 10000, 100000], ticktext: ["₹1", "₹2", "₹5", "₹10", "₹100", "₹1,000", "₹10,000", "₹1,00,000"], gridcolor: css("--grid") } }, cfg);
+  }
+  el("be-win").addEventListener("change", draw);
+  draw();
+})();
+</script>
