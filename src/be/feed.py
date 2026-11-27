@@ -1,4 +1,7 @@
-"""What a strategy may see on a given day: everything up to and including today's close."""
+"""What a strategy may see on a given day: everything up to and including today's close.
+
+With raw prices (bars.factor set), past prices are adjusted for splits and bonuses up to today only:
+raw x factor / today's factor. A split shows as no move, and no later split leaks in."""
 
 import pandas as pd
 
@@ -17,13 +20,19 @@ class View:
     def _cut(self, df: pd.DataFrame | None) -> pd.DataFrame | None:
         return None if df is None else df.iloc[: self._i + 1]
 
+    def _price(self, df: pd.DataFrame) -> pd.DataFrame:
+        if self._bars.factor is None:
+            return self._cut(df)
+        f = self._cut(self._bars.factor).ffill()
+        return self._cut(df) * f / f.iloc[-1]
+
     @property
     def close(self) -> pd.DataFrame:
-        return self._cut(self._bars.close)
+        return self._price(self._bars.close)
 
     @property
     def open(self) -> pd.DataFrame:
-        return self._cut(self._bars.open)
+        return self._price(self._bars.open)
 
     @property
     def volume(self) -> pd.DataFrame:

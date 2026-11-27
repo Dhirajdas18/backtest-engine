@@ -35,3 +35,14 @@ def test_lag0_inflates():
     w = ma_weights(b, 20)
     honest, leaky = cagr(vector_backtest(b, w, lag=1)), cagr(vector_backtest(b, w, lag=0))
     assert leaky > honest + 0.05
+
+
+def test_poison_clean_on_raw_prices_with_split():
+    import pandas as pd
+
+    from be.data import Bars
+
+    f = pd.DataFrame(1.0, B.close.index, B.close.columns)
+    f.iloc[:250, 0] = 0.5
+    raw = Bars(B.open / f, B.close / f, B.volume, factor=f)
+    assert poison_check(raw, lambda: MovingAverage(20, rebalance=1)) == []
