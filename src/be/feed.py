@@ -1,0 +1,40 @@
+"""What a strategy is allowed to see on a given day: everything up to and including today's close."""
+
+import pandas as pd
+
+from .data import Bars
+
+
+class LookAheadError(Exception):
+    """Raised when a strategy asks for data from after today."""
+
+
+class View:
+    def __init__(self, bars: Bars, i: int):
+        self._bars, self._i = bars, i
+        self.today: pd.Timestamp = bars.close.index[i]
+
+    def _cut(self, df: pd.DataFrame | None) -> pd.DataFrame | None:
+        return None if df is None else df.iloc[: self._i + 1]
+
+    @property
+    def close(self) -> pd.DataFrame:
+        return self._cut(self._bars.close)
+
+    @property
+    def open(self) -> pd.DataFrame:
+        return self._cut(self._bars.open)
+
+    @property
+    def volume(self) -> pd.DataFrame:
+        return self._cut(self._bars.volume)
+
+    @property
+    def in_uni(self) -> pd.DataFrame | None:
+        return self._cut(self._bars.in_uni)
+
+    def get(self, field: str, date) -> pd.Series:
+        date = pd.Timestamp(date)
+        if date > self.today:
+            raise LookAheadError(f"{field} on {date.date()} asked for on {self.today.date()}")
+        return getattr(self._bars, field).loc[date]
