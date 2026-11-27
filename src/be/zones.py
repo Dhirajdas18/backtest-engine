@@ -33,13 +33,11 @@ def cut(bars, zone: str):
     lo, hi = {"dev": (None, DEV_END), "val": (DEV_END, VAL_END)}.get(zone, (0, 0))
     if hi == 0:
         raise ValueError(f"zone must be 'dev' or 'val' (the vault opens via Vault.open): {zone}")
-    def f(df):
-        if df is None:
-            return None
+    def f(_, df):
         df = df.loc[:hi]
         return df if lo is None else df[df.index > lo]
-    fields = ("open", "close", "volume", "in_uni", "factor")
-    return type(bars)(*(f(getattr(bars, n)) for n in fields))
+
+    return bars.map(f)
 
 
 def config_hash(name: str, params: dict) -> str:

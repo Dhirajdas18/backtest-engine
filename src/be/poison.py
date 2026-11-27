@@ -19,8 +19,7 @@ def _poison(bars: Bars, cut: int, rng: np.random.Generator) -> Bars:
         a = df.to_numpy()[order]
         return pd.DataFrame(a * noise if scale else a, df.index, df.columns)
 
-    return Bars(mix(bars.open, 1), mix(bars.close, 1), mix(bars.volume, 1), mix(bars.in_uni, 0),
-                mix(bars.factor, 0))
+    return bars.map(lambda name, df: mix(df, 0 if name in ("in_uni", "factor") else 1))
 
 
 def poison_check(bars: Bars, make_strategy, n_cuts: int = 5, seed: int = 0, **run_kw):

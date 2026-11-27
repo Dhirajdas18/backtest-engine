@@ -1,7 +1,7 @@
 """Daily bars: synthetic paths for tests, or a local NSE bhavcopy lake (BE_LAKE_DIR)."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +19,12 @@ class Bars:
     volume: pd.DataFrame
     in_uni: pd.DataFrame | None = None
     factor: pd.DataFrame | None = None  # adj / raw price; a change means a split or bonus
+    deliv: pd.DataFrame | None = None  # delivery share of volume (%), known after the close
+
+    def map(self, fn) -> "Bars":
+        """A copy with fn(name, frame) applied to every field that is set."""
+        return Bars(**{f.name: None if (v := getattr(self, f.name)) is None else fn(f.name, v)
+                       for f in fields(self)})
 
 
 def synthetic(n_days: int = 750, n_stocks: int = 20, seed: int = 0) -> Bars:
@@ -45,7 +51,7 @@ def load_lake(lake_dir: str | Path | None = None, raw: bool = False, key=None) -
     if not lake_dir:
         raise FileNotFoundError("set BE_LAKE_DIR to a bhavcopy lake folder with panel.parquet")
     o, c = ("open", "close") if raw else ("adj_open", "adj_close")
-    cols = ["date", "symbol", o, c, "volume", "in_uni"] + (["factor"] if raw else [])
+    cols = ["date", "symbol", o, c, "volume", "in_uni", "deliv_pct"] + (["factor"] if raw else [])
     p = pd.read_parquet(Path(lake_dir) / "panel.parquet", columns=cols,
                         filters=[("date", "<=", lake_end(key))])
     wide = lambda f: p.pivot_table(index="date", columns="symbol", values=f).sort_index()  # noqa: E731
@@ -53,7 +59,7 @@ def load_lake(lake_dir: str | Path | None = None, raw: bool = False, key=None) -
     fit = lambda df: df.reindex(index=close.index, columns=close.columns)  # noqa: E731
     in_uni = fit(wide("in_uni")).fillna(0).astype(bool)
     factor = fit(wide("factor")) if raw else None
-    return Bars(fit(wide(o)), close, fit(wide("volume")), in_uni, factor)
+    return Bars(fit(wide(o)), close, fit(wide("volume")), in_uni, factor, fit(wide("deliv_pct")))
 
 
 def load_mab(symbol: str, path: str | Path | None = None) -> Bars:

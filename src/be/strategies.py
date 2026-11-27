@@ -50,3 +50,65 @@ class EqualWeight:
             ok &= view.in_uni.iloc[-1]
         names = list(ok[ok].index)
         return {s: 1 / len(names) for s in names}
+
+
+class _TopN:
+    """Equal weight in the `top_n` eligible stocks with the highest score and a close today,
+    re-decided every `rebalance` days; all cash while the score needs more history."""
+
+    need = 1
+
+    def __init__(self, top_n: int, rebalance: int):
+        self.top_n, self.rebalance, self.calls = top_n, rebalance, 0
+
+    def score(self, view: View) -> pd.Series:
+        raise NotImplementedError
+
+    def __call__(self, view: View) -> dict[str, float] | None:
+        self.calls += 1
+        if (self.calls - 1) % self.rebalance:
+            return None
+        if len(view.close) < self.need:
+            return {}
+        s = self.score(view).where(view.close.iloc[-1].notna())
+        if view.in_uni is not None:
+            s = s.where(view.in_uni.iloc[-1])
+        names = list(s.dropna().nlargest(self.top_n).index)
+        return {n: 1 / len(names) for n in names}
+
+
+class Reversal(_TopN):
+    """Buy the biggest losers over the last `lookback` days."""
+
+    def __init__(self, lookback: int, top_n: int, rebalance: int = 5):
+        super().__init__(top_n, rebalance)
+        self.lookback = lookback
+        self.need = lookback + 1
+
+    def score(self, view):
+        c = view.close
+        return -(c.iloc[-1] / c.iloc[-1 - self.lookback] - 1)
+
+
+class DeliveryRise(_TopN):
+    """Buy the stocks whose `short`-day mean delivery share rose most above its `long`-day mean."""
+
+    def __init__(self, top_n: int, rebalance: int, short: int = 20, long: int = 120):
+        super().__init__(top_n, rebalance)
+        self.short, self.long, self.need = short, long, long
+
+    def score(self, view):
+        d = view.deliv.iloc[-self.long:]
+        return d.iloc[-self.short:].mean() - d.mean()
+
+
+class NearHigh(_TopN):
+    """Buy the stocks closest to their highest close of the last `window` days."""
+
+    def __init__(self, top_n: int, rebalance: int, window: int = 252):
+        super().__init__(top_n, rebalance)
+        self.window, self.need = window, window
+
+    def score(self, view):
+        c = view.close.iloc[-self.window:]
+        return c.iloc[-1] / c.max()

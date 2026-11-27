@@ -39,6 +39,10 @@ class View:
         return self._cut(self._bars.volume)
 
     @property
+    def deliv(self) -> pd.DataFrame | None:
+        return self._cut(self._bars.deliv)
+
+    @property
     def in_uni(self) -> pd.DataFrame | None:
         return self._cut(self._bars.in_uni)
 
