@@ -182,3 +182,28 @@ def test_raw_prices_with_split_match_adjusted():
     a = run(adj, m, whole_shares=False).nav
     r = run(raw, m, whole_shares=False).nav
     assert np.allclose(a.to_numpy(), r.to_numpy(), rtol=1e-9)
+
+
+def test_delist_value_scales_cash_out():
+    b = bars([[10, 20], [10, 20], [np.nan, 20], [np.nan, 20]],
+             [[10, 20], [12, 20], [np.nan, 20], [np.nan, 20]])
+    r = run(b, once({"A": 1.0}), cash=1000, delist_value=0.5)
+    assert r.trades["price"].tolist() == [10, 6]
+    assert list(r.nav) == [1000, 1200, 600, 600]
+
+
+def test_total_loss_delisting_pays_no_charges():
+    b = bars([[10, 20], [10, 20], [np.nan, 20]], [[10, 20], [12, 20], [np.nan, 20]])
+    r = run(b, once({"A": 1.0}), cash=1000, costs=CostModel(dp_charge=15.34), delist_value=0.0)
+    assert 0 <= r.nav.iloc[-1] < 15  # only the cash left after the buy
+    assert r.trades["cost"].iloc[-1] == 0
+
+
+def test_equal_weight_holds_every_eligible_stock_with_a_price():
+    from be.strategies import EqualWeight
+
+    b = bars([[10, 20]] * 3, [[10, np.nan], [10, 20], [10, 20]])
+    s = EqualWeight(rebalance=1)
+    from be.feed import View
+    assert s(View(b, 0)) == {"A": 1.0}
+    assert s(View(b, 1)) == {"A": 0.5, "B": 0.5}

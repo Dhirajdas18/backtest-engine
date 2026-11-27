@@ -43,12 +43,14 @@ def run(
     cash_rate: float = 0.0,
     min_trade: float = 0.0,
     max_volume: float | None = None,
+    delist_value: float = 1.0,
     start=None,
     end=None,
 ) -> Result:
     """`cash_rate`: yearly interest on idle cash, by calendar days. `min_trade`: skip orders smaller
     than this share of NAV (a full exit always goes through). `max_volume`: buy or sell at most this
-    share of a stock's previous-day volume; the rest retries at later opens until new targets."""
+    share of a stock's previous-day volume; the rest retries at later opens until new targets.
+    `delist_value`: share of the last close received for a stock that never trades again."""
     costs = costs or FREE
     idx, cols = bars.close.index, list(bars.close.columns)
     col = {s: j for j, s in enumerate(cols)}
@@ -69,7 +71,7 @@ def run(
     navs, targets, trades = [], {}, []
 
     def sell_cost(n, px):
-        return costs.sell_cost(n * px) if n > 0 else 0.0
+        return costs.sell_cost(n * px) if n * px > 0 else 0.0  # nothing received, no DP charge
 
     for i in range(i0, i1):
         if i > i0:
@@ -84,9 +86,10 @@ def run(
                         cash += max(frac, 0) * last[j]
                         shares[j] -= max(frac, 0)
         for j in np.flatnonzero((shares != 0) & (final < i)):
-            fee = sell_cost(shares[j], last[j])
-            cash += shares[j] * last[j] - fee
-            trades.append((idx[i], cols[j], -shares[j], last[j], fee))
+            px = last[j] * delist_value
+            fee = sell_cost(shares[j], px)
+            cash += shares[j] * px - fee
+            trades.append((idx[i], cols[j], -shares[j], px, fee))
             shares[j] = 0
         if pending is not None:
             px = op[i]

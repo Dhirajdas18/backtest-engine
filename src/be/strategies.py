@@ -33,3 +33,20 @@ def ma_weights(bars, window: int) -> pd.DataFrame:
     if bars.in_uni is not None:
         above *= bars.in_uni
     return above.div(above.sum(axis=1), axis=0).fillna(0.0)
+
+
+class EqualWeight:
+    """Equal weight in each eligible stock with a close today, re-decided each `rebalance` days."""
+
+    def __init__(self, rebalance: int = 21):
+        self.rebalance, self.calls = rebalance, 0
+
+    def __call__(self, view: View) -> dict[str, float] | None:
+        self.calls += 1
+        if (self.calls - 1) % self.rebalance:
+            return None
+        ok = view.close.iloc[-1].notna()
+        if view.in_uni is not None:
+            ok &= view.in_uni.iloc[-1]
+        names = list(ok[ok].index)
+        return {s: 1 / len(names) for s in names}
