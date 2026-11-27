@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .zones import lake_end
+
 
 @dataclass
 class Bars:
@@ -34,16 +36,18 @@ def synthetic(n_days: int = 750, n_stocks: int = 20, seed: int = 0) -> Bars:
     return Bars(f(open_), f(close), f(vol))
 
 
-def load_lake(lake_dir: str | Path | None = None, raw: bool = False) -> Bars:
+def load_lake(lake_dir: str | Path | None = None, raw: bool = False, key=None) -> Bars:
     """Open, close, volume and the point-in-time universe flag. Split/bonus-adjusted prices by
     default; `raw=True` gives traded prices plus `factor` (adjusted / raw), so the engine can apply
-    splits and bonuses to a holding. The lake has no dividends."""
+    splits and bonuses to a holding. The lake has no dividends. Rows stop at the end of validation
+    unless `key` comes from a running `Vault.open`."""
     lake_dir = lake_dir or os.environ.get("BE_LAKE_DIR")
     if not lake_dir:
         raise FileNotFoundError("set BE_LAKE_DIR to a bhavcopy lake folder with panel.parquet")
     o, c = ("open", "close") if raw else ("adj_open", "adj_close")
     cols = ["date", "symbol", o, c, "volume", "in_uni"] + (["factor"] if raw else [])
-    p = pd.read_parquet(Path(lake_dir) / "panel.parquet", columns=cols)
+    p = pd.read_parquet(Path(lake_dir) / "panel.parquet", columns=cols,
+                        filters=[("date", "<=", lake_end(key))])
     wide = lambda f: p.pivot_table(index="date", columns="symbol", values=f).sort_index()  # noqa: E731
     close = wide(c)
     fit = lambda df: df.reindex(index=close.index, columns=close.columns)  # noqa: E731
