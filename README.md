@@ -15,7 +15,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 ## Features
 
 - [x] Core loop: a data view that can't see past today, next-open fills, a poisoned-future check
-- [ ] Execution: Zerodha delivery costs, slippage and a cap on each day's volume, raw prices with splits and dividends
+- [x] Execution: Zerodha delivery costs, slippage and a cap on each day's volume, raw prices with splits and bonuses
 - [ ] Point-in-time universe: delistings and the size of survivorship bias
 - [ ] Three zones: development, walk-forward validation and a sealed vault, with every run logged
 - [ ] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
@@ -46,21 +46,49 @@ the open of the day whose close made it.
   the engine against +55.5% with the shift missing; the 100-day +15.7% against +83.1%; the 50-day
   +15.4% against +134.4%, with a worst fall of 13% instead of 48%.
 - **Before costs, none clearly beat holding everything.** Equal weight in all eligible stocks made
-  +14.6% a year; the rules made +15.4% to +17.4% with worse falls (39–48%). Costs come in topic 2.
+  +14.6% a year; the rules made +15.4% to +17.4% with worse falls (39–48%). Costs: finding 2.
 - **Day-by-day is fast enough.** 2,935 days × 556 stocks took 1.1 s in the engine against 0.01 s
   for the whole table.
+
+### 2. Costs took 1.8 points a year off the 200-day rule, and the engine reproduces mab to 0.03
+
+<a href="docs/img/costs.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/costs.png"><img src="docs/img/costs.gif" alt="Growth a year of the 200-day rule as each layer of realism is added, and at four sizes of capital with a 1% volume cap" width="720"></picture></a>
+
+The engine now pays Zerodha delivery charges (STT, stamp duty, exchange and SEBI fees, GST, ₹15.34
+DP charge per stock per sell day) and fills 0.05% worse than the open on each side. It trades raw
+prices in whole shares, applies splits and bonuses to the holding (a bonus fraction is paid in
+cash), skips orders under 0.1% of NAV, can earn interest on idle cash, and can cap each order at a
+share of the stock's previous-day volume. The strategy sees prices adjusted for splits up to today
+only. Same 200-day rule as finding 1, weekly, ₹1 crore, Jan 2013 – Nov 2024.
+
+- **The engine reproduces moving-average-backtest's first finding.** On mab's own Yahoo data, the
+  200-day rule on NIFTY and five large caps came within 0.030 points a year of mab's numbers at
+  every stage (signal close, next open, after costs), e.g. NIFTY 8.38% / 8.63% / 7.16% against
+  8.38% / 8.63% / 7.14%. With interest switched off in both, the gap is 0.000: the rest is mab
+  adding 6.5%/252 a trading day where this engine compounds by calendar days.
+- **Raw prices with splits change nothing, as they should.** With fractional shares the raw run
+  matched the adjusted run to 2e-15; with whole shares +17.43% against +17.40%.
+- **Costs and slippage took 1.75 points a year.** +17.37% before, +15.62% after; charges came to
+  1.01% of NAV a year and slippage to 0.42%. Skipping orders under 0.1% of NAV cut trades from
+  70,200 to 25,205 and cost 0.06 points. 6.5% on idle cash gave back 0.72: +16.34% after all.
+- **The rule holds up to about ₹100 crore.** Capped at 1% of a stock's daily volume it made
+  +16.33% at ₹1 crore, +16.62% at ₹100 crore, +15.59% at ₹1,000 crore and +12.92% at ₹10,000 crore.
+- **The lake has no dividends, so every result here is short by them.** On mab's five stocks Yahoo's
+  total return beat price return by 0.77% (RELIANCE) to 3.34% (ITC) a year, 2.15% on average.
+  Rules that hold stocks less of the time miss less of it.
 
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```
 
 The findings need a local NSE bhavcopy archive with `panel.parquet` (`BE_LAKE_DIR`); it is not
-committed. Tests run on synthetic random walks.
+committed. `be report costs` also needs moving-average-backtest's `data/prices.parquet`
+(`BE_MAB_PRICES`). Tests run on synthetic random walks.
 
 ## Design
 

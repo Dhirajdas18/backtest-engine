@@ -1,6 +1,7 @@
 """`be report <topic>`: each topic's numbers and charts. Every README figure is printed here."""
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -117,4 +118,128 @@ def report_core(out_dir: Path) -> dict:
     return res
 
 
-REPORTS = {"core": report_core}
+# mab/01's own numbers (moving-average-backtest, honesty_steps in src/mab/reports.py), % a year:
+# 200-day rule from day 300, Rs 10 lakh, cash at 6.5%; signal close free / next open free / + costs
+# and mab's backtest() with rf=0, free, next open (one-off check of the interest convention)
+MAB_01_RF0 = {"TCS": 4.012, "ITC": 2.843, "RELIANCE": 9.162}
+MAB_01 = {"NIFTY": (8.377, 8.626, 7.139), "RELIANCE": (11.722, 10.995, 9.644),
+          "HDFCBANK": (9.437, 8.045, 6.459), "INFY": (8.594, 8.794, 7.470),
+          "TCS": (5.416, 6.144, 4.213), "ITC": (5.609, 5.679, 4.097)}
+CAPITALS = [1e7, 1e9, 1e10, 1e11]  # Rs 1 crore to Rs 10,000 crore
+
+
+def _cut(b):
+    return type(b)(*(None if getattr(b, f) is None else getattr(b, f).loc[START:PRE_VAULT_END]
+                     for f in ("open", "close", "volume", "in_uni", "factor")))
+
+
+def report_costs(out_dir: Path) -> dict:
+    """Execution realism: reproduce mab/01 on its own data, then add raw prices with splits, Zerodha
+    costs and slippage, interest on idle cash and a volume cap to the lake's 200-day rule."""
+    import pandas as pd
+
+    from be.costs import CostModel
+    from be.data import load_lake, load_mab
+    from be.engine import run
+    from be.strategies import MovingAverage
+    from be.vector import cagr
+
+    zer = CostModel()
+    res = {}
+    # 1. mab/01 on mab's own Yahoo data (a past strategy: reproduction only)
+    gaps, gaps0 = [], []
+    for sym, pub in MAB_01.items():
+        b = load_mab(sym)
+        at_close = type(b)(b.close.shift(1).fillna(b.open), b.close, b.volume)
+        kw = dict(cash=1e6, whole_shares=False, min_trade=0.001, start=b.close.index[300])
+        mine = [cagr(run(x, lambda: MovingAverage(200, 1), costs=c, cash_rate=0.065, **kw).nav)
+                for x, c in [(at_close, None), (b, None), (b, zer)]]
+        gaps += [abs(m * 100 - p) for m, p in zip(mine, pub, strict=True)]
+        res[f"mab/01 {sym}: signal close / next open / + costs"] = (
+            " / ".join(f"{m:.2%}" for m in mine) + "; mab printed "
+            + " / ".join(f"{p:.2f}%" for p in pub))
+        free0 = cagr(run(b, lambda: MovingAverage(200, 1), **kw).nav)
+        if sym in MAB_01_RF0:
+            gaps0.append(abs(free0 * 100 - MAB_01_RF0[sym]))
+    res["mab/01 largest gap"] = (f"{max(gaps):.3f} points a year; with interest off in both "
+                                 f"engines {max(gaps0):.3f} (TCS, ITC, RELIANCE)")
+
+    # 2. the lake's 200-day rule, weekly, Rs 1 crore, Jan 2013 - Nov 2024
+    adj, raw = _cut(load_lake()), _cut(load_lake(raw=True))
+    m = lambda: MovingAverage(200, rebalance=5)  # noqa: E731
+    real = dict(costs=zer, min_trade=0.001, cash_rate=0.065)
+    steps = [("adjusted prices, free (topic 1)", adj, {}),
+             ("raw prices, splits and bonuses", raw, {}),
+             ("skip orders under 0.1% of NAV", raw, {"min_trade": 0.001}),
+             ("+ Zerodha costs and slippage", raw, {"min_trade": 0.001, "costs": zer}),
+             ("+ 6.5% a year on idle cash", raw, real)]
+    vals, runs = [], {}
+    for name, b, kw in steps:
+        r = run(b, m, cash=CASH, **kw)
+        runs[name] = r
+        vals.append(cagr(r.nav))
+        res[f"200-day rule: {name}"] = (f"{cagr(r.nav):+.2%} a year, worst fall "
+                                        f"{worst_fall(r.nav):.0%}, {len(r.trades):,} trades")
+    r = runs["+ 6.5% a year on idle cash"]
+    t = r.trades
+    yrs = (r.nav.index[-1] - r.nav.index[0]).days / 365.25
+    slip = (t.shares.abs() * t.price * zer.slippage / (1 + zer.slippage * np.sign(t.shares))).sum()
+    per_yr = lambda x: x / r.nav.mean() / yrs  # noqa: E731
+    res["costs paid, realistic run"] = (
+        f"charges {per_yr(t.cost.sum()):.2%} of average NAV a year, slippage {per_yr(slip):.2%}")
+    caps = []
+    for c in CAPITALS:
+        g = cagr(run(raw, m, cash=c, max_volume=0.01, **real).nav)
+        caps.append(g)
+        res[f"capacity, Rs {c / 1e7:,.0f} crore, at most 1% of daily volume"] = f"{g:+.2%}"
+
+    # 3. dividends the lake leaves out: Yahoo total return minus price return, mab's five stocks
+    yahoo, divs = pd.read_parquet(os.environ["BE_MAB_PRICES"]), {}
+    for sym in list(MAB_01)[1:]:  # the five stocks (NIFTY is a price index)
+        px = yahoo[["close", "adj_close"]].xs(sym, axis=1, level=1).dropna()
+        divs[sym] = cagr(px["adj_close"]) - cagr(px["close"])
+    res["dividends missed by the lake (Yahoo, 2013-2026)"] = (
+        ", ".join(f"{k} {v:.2%}" for k, v in divs.items())
+        + f"; average {np.mean(list(divs.values())):.2%} a year")
+
+    # chart: realism steps and capacity
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.4, 1]})
+    ax = axes[0]
+    labels = ["adjusted,\nfree", "raw +\nsplits", "skip tiny\norders", "+ costs,\nslippage",
+              "+ interest\non cash"]
+    cols = [plots.MUTED] + [plots.SERIES[0]] * 4
+    ax.bar(range(len(vals)), [v * 100 for v in vals], 0.6, color=cols)
+    for i, v in enumerate(vals):
+        ax.text(i, v * 100 + 0.3, f"{v:.1%}", ha="center", color=plots.TEXT, fontsize=10)
+    ax.set_xticks(range(len(vals)), labels)
+    ax.set_ylim(0, max(vals) * 100 * 1.18)
+    ax.set_ylabel("growth a year (%)")
+    ax.set_title("200-day rule, ₹1 crore: each layer of realism", loc="left")
+    ax.grid(axis="x", visible=False)
+    ax = axes[1]
+    x = np.arange(len(CAPITALS))
+    ax.bar(x, [g * 100 for g in caps], 0.6, color=plots.SERIES[0])
+    for i, g in enumerate(caps):
+        ax.text(i, g * 100 + 0.3, f"{g:.1%}", ha="center", color=plots.TEXT, fontsize=10)
+    ax.set_xticks(x, ["₹1 cr", "₹100 cr", "₹1,000 cr", "₹10,000 cr"])
+    ax.set_ylim(0, max(caps) * 100 * 1.18)
+    ax.set_ylabel("growth a year (%)")
+    ax.set_title("Bigger money, capped at 1% of daily volume", loc="left")
+    ax.grid(axis="x", visible=False)
+    fig.subplots_adjust(wspace=0.3)
+    plots.save(fig, out_dir, "costs")
+
+    # lab data: realistic engine curves for each rule
+    curves, stats = {}, {}
+    for win in WINDOWS:
+        rule = lambda win=win: MovingAverage(win, rebalance=5)  # noqa: E731
+        nav = (runs["+ 6.5% a year on idle cash"].nav if win == 200
+               else run(raw, rule, cash=CASH, **real).nav)
+        curves[str(win)] = [round(float(v), 4) for v in (nav / CASH).resample("W-FRI").last()]
+        stats[str(win)] = [round(cagr(nav), 4), round(worst_fall(nav), 4)]
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "costs.json").write_text(json.dumps({"curves": curves, "stats": stats}))
+    return res
+
+
+REPORTS = {"core": report_core, "costs": report_costs}

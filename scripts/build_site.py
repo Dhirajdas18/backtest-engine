@@ -8,6 +8,7 @@ from be.site import build_html
 
 def main() -> None:
     d = json.loads(Path("docs/data/core.json").read_text())
+    d["real"] = json.loads(Path("docs/data/costs.json").read_text())
     out = Path("site/index.html")
     out.parent.mkdir(exist_ok=True)
     out.write_text(build_html(d), encoding="utf-8")

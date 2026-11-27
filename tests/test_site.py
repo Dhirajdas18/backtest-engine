@@ -6,6 +6,8 @@ from be.site import build_html
 
 def test_page_builds_from_committed_data():
     d = json.loads(Path("docs/data/core.json").read_text())
+    d["real"] = json.loads(Path("docs/data/costs.json").read_text())
+    assert all(len(d["real"]["curves"][w]) == len(d["dates"]) for w in d["curves"])
     html = build_html(d)
     assert '"poison":"clean"' in html and "Engine lab" in html
     assert set(d["curves"]) == {"50", "100", "200"}
