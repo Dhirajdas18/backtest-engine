@@ -34,8 +34,7 @@ def report_core(out_dir: Path) -> dict:
     from be.vector import cagr, vector_backtest
 
     full = load_lake()
-    b = type(full)(*(getattr(full, f).loc[START:PRE_VAULT_END]
-                     for f in ("open", "close", "volume", "in_uni")))
+    b = _cut(full)
     res = {"data": f"{b.close.index[0]:%d %b %Y} - {b.close.index[-1]:%d %b %Y}, "
                    f"{len(b.close)} days, {b.close.shape[1]} stocks ever in the data, "
                    f"{int(b.in_uni.sum(axis=1).median())} eligible on a typical day"}
@@ -129,8 +128,7 @@ CAPITALS = [1e7, 1e9, 1e10, 1e11]  # Rs 1 crore to Rs 10,000 crore
 
 
 def _cut(b):
-    return type(b)(*(None if getattr(b, f) is None else getattr(b, f).loc[START:PRE_VAULT_END]
-                     for f in ("open", "close", "volume", "in_uni", "factor")))
+    return b.map(lambda _, df: df.loc[START:PRE_VAULT_END])
 
 
 def report_costs(out_dir: Path) -> dict:
@@ -520,5 +518,146 @@ def report_forecast(out_dir: Path) -> dict:
     return res
 
 
+MO_COSTS = dict(exchange=0.0000322, dp_charge=16.0, slippage=0.0005)  # mo's charges (mo/04)
+SCORE_FROM = "2014-07-01"  # every new strategy has its history by then (top 200 starts 2014)
+SETTINGS = {"universe": "lake top 200 by turnover, point in time", "prices": "raw, splits applied",
+            "costs": "Zerodha delivery Nov 2026 + 5 bp slippage", "cash": 1e7, "cash_rate": 0.065,
+            "min_trade": 0.001, "whole_shares": True}
+
+
+def _families():
+    from be.strategies import DeliveryRise, NearHigh, Reversal
+
+    return {
+        "short-term reversal": (Reversal, [{"lookback": lb, "top_n": n, "rebalance": 5}
+                                           for lb in (5, 10, 21) for n in (20, 40)]),
+        "delivery rise": (DeliveryRise, [{"top_n": n, "rebalance": r, "short": 20, "long": 120}
+                                         for n in (20, 40) for r in (5, 21)]),
+        "52-week high": (NearHigh, [{"top_n": n, "rebalance": r, "window": 252}
+                                    for n in (20, 40) for r in (5, 21)]),
+    }
+
+
+def report_strategies(out_dir: Path) -> dict:
+    """(a) mo's momentum replayed on the engine (mab: topic 2). (b) three new strategies: every
+    config logged, best on development, validation next to equal weight, then the config with the
+    best Sharpe on all pre-vault data is frozen for the vault, with its forecast."""
+    import pandas as pd
+
+    from be.calibrate import avg_corr
+    from be.costs import CostModel
+    from be.data import Bars, load_lake
+    from be.engine import run
+    from be.forecast import forecast
+    from be.strategies import EqualWeight
+    from be.vector import cagr, sharpe
+    from be.zones import DEV_END, RunLog, Vault, config_hash
+
+    res = {}
+    # (a) mo/04 on the engine, both on the lake cut at the end of validation
+    d = Path(os.environ["BE_MO_DUMP"])
+    mo = json.loads((d / "mo.json").read_text())
+    m = pd.read_parquet(d / "monthly.parquet")
+    picks = {pd.Timestamp(k): v for k, v in mo["holdings"].items()}
+    mb = Bars(m.shift(1), m, m * 0 + 1e12)  # fill at the signal close, as mo does
+    replay = lambda: (lambda v: {s: 1 / len(picks[v.today]) for s in picks[v.today]}  # noqa: E731
+                      if v.today in picks else None)
+    g = [cagr(run(mb, replay, cash=1e6, costs=c, whole_shares=False, start=mo["start"]).nav)
+         for c in (None, CostModel(**MO_COSTS))]
+    res["mo/04 top-20 momentum, engine vs mo's own code"] = (
+        f"{mo['start'][:7]} to {mo['end'][:7]}: gross {g[0]:.2%} vs {mo['gross']:.2%}, after costs "
+        f"{g[1]:.2%} vs {mo['net']:.2%}")
+
+    # (b) new strategies
+    raw = _cut(load_lake(raw=True))
+    real = dict(cash=SETTINGS["cash"], costs=CostModel(), min_trade=SETTINGS["min_trade"],
+                cash_rate=SETTINGS["cash_rate"])
+    log, vault = RunLog(RUNS / "log.jsonl"), Vault(RUNS / "vault.json")
+    sh = lambda nav: sharpe(nav, 0.065)  # noqa: E731
+    eq = run(raw, lambda: EqualWeight(21), **real).nav.loc[SCORE_FROM:]
+    res["equal weight, monthly"] = (f"Sharpe above cash {sh(eq.loc[:DEV_END]):.2f} development, "
+                                    f"{sh(eq.loc[DEV_END:]):.2f} validation, {sh(eq):.2f} all; "
+                                    f"{cagr(eq):+.2%} a year")
+    out, curves = {}, {}
+    for fam, (cls, grid) in _families().items():
+        navs = {}
+        for cfg in grid:
+            nav = run(raw, lambda cfg=cfg, cls=cls: cls(**cfg), **real).nav.loc[SCORE_FROM:]
+            k = config_hash(fam, cfg)
+            navs[k] = (cfg, nav)
+            for zone, part in (("dev", nav.loc[:DEV_END]), ("val", nav.loc[DEV_END:])):
+                log.record(fam, cfg | SETTINGS, zone, {"sharpe_above_cash": round(sh(part), 4),
+                                                       "cagr": round(cagr(part), 4)})
+        dev_best = max(navs, key=lambda k: sh(navs[k][1].loc[:DEV_END]))
+        best = max(navs, key=lambda k: sh(navs[k][1]))
+        cfg, nav = navs[best]
+        rets = np.array([v.pct_change(fill_method=None).fillna(0).to_numpy()
+                         for _, v in navs.values()])
+        yrs = (nav.index[-1] - nav.index[0]).days / 365.25
+        vol = float(nav.pct_change(fill_method=None).std() * np.sqrt(len(nav) / yrs))
+        n = log.trials(fam)
+        f = forecast(sh(nav), n, yrs, 2, corr=avg_corr(rets), vol=vol)
+        dc, dn = navs[dev_best]
+        res[f"{fam}: best on development"] = (
+            f"{dc}: Sharpe {sh(dn.loc[:DEV_END]):.2f} development, {sh(dn.loc[DEV_END:]):.2f} "
+            f"validation")
+        res[f"{fam}: frozen config (best on all pre-vault data)"] = (
+            f"{cfg}: Sharpe above cash {sh(nav):.2f}, {cagr(nav):+.2%} a year, worst fall "
+            f"{worst_fall(nav):.0%}; {n} trials, correlation {avg_corr(rets):.2f}")
+        res[f"{fam}: vault forecast"] = (
+            f"Sharpe {f.point:.2f} (haircut {f.haircut:.2f}), 90% range {f.low:.2f} to "
+            f"{f.high:.2f}; return above cash {f.ret_low:+.1%} to {f.ret_high:+.1%} a year")
+        params = {"strategy": cls.__name__, **cfg, **SETTINGS}
+        if fam in vault.entries:
+            if vault.entries[fam]["hash"] != config_hash(fam, params):
+                raise RuntimeError(f"{fam} is frozen with a different config")
+        else:
+            vault.freeze(fam, params)
+        out[fam] = {"params": params, "forecast": {"point": f.point, "low": f.low, "high": f.high,
+                                                   "ret_low": f.ret_low, "ret_high": f.ret_high,
+                                                   "haircut": f.haircut},
+                    "sharpe_pre_vault": sh(nav), "trials": n}
+        curves[fam] = nav / nav.iloc[0]
+    res["frozen"] = f"{', '.join(out)} in {RUNS / 'vault.json'}"
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.4, 1]})
+    ax = axes[0]
+    for (fam, c), col in zip(curves.items(), plots.SERIES, strict=False):
+        ax.plot(c.index, c, color=col, lw=2)
+        plots.label_line_end(ax, c.index[-1], c.iloc[-1], f"{fam} {c.iloc[-1]:.1f}x", col)
+    e1 = eq / eq.iloc[0]
+    ax.plot(e1.index, e1, color=plots.MUTED, lw=1.5)
+    plots.label_line_end(ax, e1.index[-1], e1.iloc[-1] * 0.9, f"equal weight {e1.iloc[-1]:.1f}x",
+                         plots.MUTED)  # nudged down: it ends close to delivery rise
+    ax.axvline(pd.Timestamp(DEV_END), color=plots.TEXT_2, lw=1, ls="--")
+    ax.set_xlim(e1.index[0], e1.index[-1] + pd.Timedelta(days=1250))
+    ax.set_yscale("log")
+    ax.set_yticks([1, 2, 5], ["1x", "2x", "5x"])
+    ax.minorticks_off()
+    ax.set_title("Frozen configs, 2014-2024 (dashed: validation)", loc="left")
+    ax.set_ylabel("growth of 1 (log scale)")
+    ax = axes[1]
+    fams = list(out)
+    for i, fam in enumerate(fams):
+        fc = out[fam]["forecast"]
+        ax.plot([fc["low"], fc["high"]], [i, i], color=plots.SERIES[i], lw=6, solid_capstyle="butt")
+        ax.plot([fc["point"]], [i], "o", color=plots.TEXT, ms=6)
+        ax.text(fc["high"] + 0.05, i, f"{fc['point']:.2f}", va="center", color=plots.TEXT,
+                fontsize=10)
+    ax.axvline(0, color=plots.MUTED, lw=1)
+    ax.set_yticks(range(len(fams)), fams)
+    ax.set_ylim(-0.6, len(fams) - 0.4)
+    ax.invert_yaxis()
+    ax.set_xlabel("vault Sharpe above cash: forecast and 90% range")
+    ax.set_title("What each vault should show", loc="left")
+    ax.grid(axis="y", visible=False)
+    fig.subplots_adjust(wspace=0.45)
+    plots.save(fig, out_dir, "strategies")
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "strategies.json").write_text(json.dumps(out, default=str))
+    return res
+
+
 REPORTS = {"core": report_core, "costs": report_costs, "universe": report_universe,
-           "zones": report_zones, "forecast": report_forecast}
+           "zones": report_zones, "forecast": report_forecast,
+           "strategies": report_strategies}

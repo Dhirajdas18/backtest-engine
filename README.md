@@ -19,7 +19,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 - [x] Point-in-time universe: delistings and the size of survivorship bias
 - [x] Three zones: development, walk-forward validation and a sealed vault, with every run logged
 - [x] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
-- [ ] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
+- [x] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
 - [ ] Verdict: each vault opened once, predicted range against what happened
 
 ## Findings
@@ -147,18 +147,51 @@ checked on synthetic strategies with a known true Sharpe (0, 0.5 or 1), fat-tail
   family never opens a vault (it is a past strategy); the new strategies in topic 6 will.
 - **Try it:** the lab has a synthetic vault you can open as many times as you like.
 
+### 6. Momentum reproduced to 0.01 point; three new strategies frozen before the vault
+
+<a href="docs/img/strategies.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/strategies.png"><img src="docs/img/strategies.gif" alt="Growth of one rupee for the three frozen strategies and equal weight, 2014 to 2024, and each strategy's vault forecast with its 90% range" width="720"></picture></a>
+
+**Reproduction.** momentum-after-costs' top-20 portfolio (its finding 4) was run by its own code and
+replayed on the engine, both on the lake cut at the end of validation, so no vault row was read
+(`scripts/mo_dump.py`). With mo's conventions (fill at the signal close, its charges, fractional
+shares, ₹10 lakh) the engine made 30.46% a year before costs against mo's 30.46%, and 28.57% after
+against 28.56%, Jan 2014 – Nov 2024. moving-average-backtest was reproduced in finding 2. A
+low-volatility strategy and the reference model's signal were not: no earlier repo published a
+low-volatility strategy result, and the reference model saves its portfolio values but not its daily targets.
+
+**New strategies.** Three rules never run as strategies in earlier repos, each a small grid of
+configs, all logged. Not unseen ideas: momentum-after-costs saw the one-month reversal signal fail
+(its finding 1), and the reference model uses delivery share and one-month return among its inputs,
+over data that includes the vault years. The rules: short-term reversal (buy the 20 or 40 biggest losers over 5, 10 or 21 days, weekly; 6
+configs), delivery rise (buy the 20 or 40 stocks whose 20-day delivery share rose most above its
+120-day mean, weekly or monthly; 4) and 52-week high (buy the 20 or 40 closest to their 252-day high,
+weekly or monthly; 4). Top 200 point in time, raw prices, Zerodha costs, slippage, 6.5% on cash,
+₹1 crore, scored from July 2014. Each rule's config with the best Sharpe above cash on all pre-vault
+data is frozen in `runs/vault.json` (it was also the best on development in all three), whatever it
+showed.
+
+- **52-week high:** 40 stocks, monthly. Sharpe 0.56 (0.40 development, 0.81 validation), +16.10% a
+  year, worst fall 40%. Vault forecast 0.47, 90% range −0.80 to 1.74.
+- **Delivery rise:** 20 stocks, monthly. Sharpe 0.48 (0.19, 0.97), +14.77% a year, worst fall 44%.
+  Forecast 0.40, range −0.87 to 1.68.
+- **Short-term reversal:** 40 losers over 21 days, weekly. Sharpe −0.07 (−0.21, 0.23), +2.18% a year,
+  worst fall 63%. Forecast −0.16, range −1.43 to 1.11.
+- **Equal weight, same costs:** Sharpe 0.41 (0.09, 0.99), +13.25% a year. Whether the two winners'
+  edge over it is real is not tested here; the vault will show whether their forecasts hold.
+
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones, forecast
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones, forecast, strategies
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```
 
 The findings need a local NSE bhavcopy archive with `panel.parquet` (`BE_LAKE_DIR`); it is not
 committed. `be report costs` also needs moving-average-backtest's `data/prices.parquet`
-(`BE_MAB_PRICES`). Tests run on synthetic random walks.
+(`BE_MAB_PRICES`); `be report strategies` needs the output folder of `scripts/mo_dump.py`
+(`BE_MO_DUMP`). Tests run on synthetic random walks.
 
 ## Design
 

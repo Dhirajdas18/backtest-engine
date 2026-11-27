@@ -1,0 +1,54 @@
+{
+ "52-week high": {
+  "frozen_at": "2026-11-27T11:34:49Z",
+  "hash": "17ec5a102096",
+  "params": {
+   "cash": 10000000.0,
+   "cash_rate": 0.065,
+   "costs": "Zerodha delivery Nov 2026 + 5 bp slippage",
+   "min_trade": 0.001,
+   "prices": "raw, splits applied",
+   "rebalance": 21,
+   "strategy": "NearHigh",
+   "top_n": 40,
+   "universe": "lake top 200 by turnover, point in time",
+   "whole_shares": true,
+   "window": 252
+  }
+ },
+ "delivery rise": {
+  "frozen_at": "2026-11-27T11:34:41Z",
+  "hash": "8a41a535abc0",
+  "params": {
+   "cash": 10000000.0,
+   "cash_rate": 0.065,
+   "costs": "Zerodha delivery Nov 2026 + 5 bp slippage",
+   "long": 120,
+   "min_trade": 0.001,
+   "prices": "raw, splits applied",
+   "rebalance": 21,
+   "short": 20,
+   "strategy": "DeliveryRise",
+   "top_n": 20,
+   "universe": "lake top 200 by turnover, point in time",
+   "whole_shares": true
+  }
+ },
+ "short-term reversal": {
+  "frozen_at": "2026-11-27T11:34:34Z",
+  "hash": "9e423b422947",
+  "params": {
+   "cash": 10000000.0,
+   "cash_rate": 0.065,
+   "costs": "Zerodha delivery Nov 2026 + 5 bp slippage",
+   "lookback": 21,
+   "min_trade": 0.001,
+   "prices": "raw, splits applied",
+   "rebalance": 5,
+   "strategy": "Reversal",
+   "top_n": 40,
+   "universe": "lake top 200 by turnover, point in time",
+   "whole_shares": true
+  }
+ }
+}
