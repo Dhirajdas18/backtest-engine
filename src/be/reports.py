@@ -734,15 +734,22 @@ def _verdict_outputs(results: dict, fcs: dict, pre: dict, out_dir: Path) -> dict
                                    "are correlated, so this is a small-sample check, not a "
                                    "calibration test)")
 
+    order = [f for f in _families() if f in rows]  # same order and colours as finding 6
+    color = {f: plots.SERIES[i] for i, f in enumerate(_families())}
+    rows = {f: rows[f] for f in order}
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), gridspec_kw={"width_ratios": [1.3, 1]})
     ax = axes[0]
-    for (fam, r), col in zip(rows.items(), plots.SERIES, strict=False):
-        y = r["weekly"]
-        ax.plot(range(len(y)), y, color=col, lw=2)
-        plots.label_line_end(ax, len(y) - 1, y[-1], f"{fam} {y[-1]:.2f}x", col)
     ew = next(iter(rows.values()))["ew_weekly"]
-    ax.plot(range(len(ew)), ew, color=plots.MUTED, lw=1.5)
-    plots.label_line_end(ax, len(ew) - 1, ew[-1], f"equal weight {ew[-1]:.2f}x", plots.MUTED)
+    lines = [(f, r["weekly"], color[f]) for f, r in rows.items()] + [
+        ("equal weight", ew, plots.MUTED)]
+    for _, y, col in lines:
+        ax.plot(range(len(y)), y, color=col, lw=2 if col != plots.MUTED else 1.5)
+    ends = sorted(lines, key=lambda x: x[1][-1])
+    ys = [ends[0][1][-1]]
+    for _, y, _ in ends[1:]:  # keep end labels at least 0.025 apart
+        ys.append(max(y[-1], ys[-1] + 0.025))
+    for (f, y, col), yl in zip(ends, ys, strict=True):
+        plots.label_line_end(ax, len(y) - 1, yl, f"{f} {y[-1]:.2f}x", col)
     ax.set_xlim(0, len(ew) * 1.45)
     marks = ((0, "start"), (52, "1 year"), (104, "2 years"))
     ticks = [(t, lab) for t, lab in marks if t < len(ew)]
@@ -752,10 +759,10 @@ def _verdict_outputs(results: dict, fcs: dict, pre: dict, out_dir: Path) -> dict
     ax = axes[1]
     for i, r in enumerate(rows.values()):
         f = r["forecast"]
-        ax.plot([f["low"], f["high"]], [i, i], color=plots.SERIES[i], lw=6, solid_capstyle="butt",
-                alpha=0.45)
+        col = color[order[i]]
+        ax.plot([f["low"], f["high"]], [i, i], color=col, lw=6, solid_capstyle="butt", alpha=0.45)
         ax.plot([f["point"]], [i], "|", color=plots.TEXT, ms=14, mew=2)
-        ax.plot([r["actual"]], [i], "o", color=plots.SERIES[i], ms=9, mec=plots.TEXT)
+        ax.plot([r["actual"]], [i], "o", color=col, ms=9, mec=plots.TEXT)
         ax.text(max(f["high"], r["actual"]) + 0.08, i, f"{r['actual']:.2f}", va="center",
                 color=plots.TEXT, fontsize=10)
     ax.axvline(0, color=plots.MUTED, lw=1)

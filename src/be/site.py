@@ -24,8 +24,11 @@ REPO = "https://github.com/Dhirajdas18/backtest-engine"
 def lab_section(d: dict) -> str:
     fc = {"emax": d.get("fc", {}).get("emax", {"1": 0})}
     lab = LAB.replace("$fc", json.dumps(fc, separators=(",", ":")))
-    return lab.replace("$data", json.dumps({k: v for k, v in d.items() if k != "fc"},
-                                           separators=(",", ":")))
+    verdict = {k: {x: r[x] for x in ("forecast", "actual", "inside", "ew")}
+               for k, r in d.get("verdict", {}).items()}
+    lab = lab.replace("$verdict", json.dumps(verdict, separators=(",", ":")))
+    rest = {k: v for k, v in d.items() if k not in ("fc", "verdict")}
+    return lab.replace("$data", json.dumps(rest, separators=(",", ":")))
 
 
 def method_section(_: dict) -> str:

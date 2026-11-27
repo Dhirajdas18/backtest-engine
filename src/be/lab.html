@@ -100,3 +100,18 @@ should hold about 9 times in 10. Synthetic and simplified (normal scores, indepe
   });
 })();
 </script>
+<h3 id="verdict">The real vaults: forecast against what happened</h3>
+<p class="note">Three new strategies were frozen before the last two years (27 Nov 2024 – 26 Nov 2026) were
+ever loaded, then each vault was opened once. Sharpe is yearly return above 6.5% cash per unit of risk,
+after costs. One shared vault, so the three results move together: a small check, not proof.</p>
+<div class="table-scroll"><table class="data" id="v-table">
+  <thead><tr><th scope="col">Strategy</th><th scope="col">Forecast</th><th scope="col">90% range</th><th scope="col">Vault</th><th scope="col">Inside?</th><th scope="col">Equal weight</th></tr></thead>
+  <tbody></tbody>
+</table></div>
+<script>
+(() => {
+  const V = $verdict, f2 = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+  document.querySelector("#v-table tbody").innerHTML = Object.entries(V).map(([k, r]) =>
+    `<tr><th scope="row">${k}</th><td>${f2(r.forecast.point)}</td><td>${f2(r.forecast.low)} to ${f2(r.forecast.high)}</td><td>${f2(r.actual)}</td><td>${r.inside ? "yes" : "no"}</td><td>${f2(r.ew)}</td></tr>`).join("");
+})();
+</script>

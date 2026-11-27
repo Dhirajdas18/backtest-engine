@@ -20,7 +20,7 @@ pick a moving-average rule and compare the engine with the same rule run with on
 - [x] Three zones: development, walk-forward validation and a sealed vault, with every run logged
 - [x] Predicting the vault: a range for unseen Sharpe and return after counting tries, checked on synthetic strategies
 - [x] Strategies on the engine: past repos' strategies reproduced, new ones designed before the vault opens
-- [ ] Verdict: each vault opened once, predicted range against what happened
+- [x] Verdict: each vault opened once, predicted range against what happened
 
 ## Findings
 
@@ -179,11 +179,37 @@ showed.
 - **Equal weight, same costs:** Sharpe 0.41 (0.09, 0.99), +13.25% a year. Whether the two winners'
   edge over it is real is not tested here; the vault will show whether their forecasts hold.
 
+### 7. All three vaults landed inside their ranges, in a flat market where none beat equal weight
+
+<a href="docs/img/verdict.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/verdict.png"><img src="docs/img/verdict.gif" alt="Growth of one rupee in the vault for the three strategies and equal weight, and each strategy's forecast range against its vault Sharpe" width="720"></picture></a>
+
+The verdict code was committed before any vault was opened. Each frozen strategy's vault (27 Nov
+2024 – 26 Nov 2026) was then opened once through `Vault.open`, running the strategy from 2013 so
+its signals had their history and scoring only the vault days. The openings and results are in
+`runs/vault.json`. Same costs and settings as when frozen; equal weight on the same days for
+comparison, with a paired test (Jobson-Korkie with Memmel's correction, and a t-test of the daily
+differences).
+
+- **All three results fell inside their 90% ranges.** 52-week high: Sharpe above cash −0.14 against
+  a forecast of 0.47; delivery rise 0.11 against 0.40; short-term reversal −0.03 against −0.16.
+  Return above cash was inside its range for all three too (−2.2%, +2.3% and −0.5% a year).
+- **The vault was a flat market.** Equal weight made a Sharpe of 0.07 (+6.4% a year, about cash).
+  The strategies made +2.9% (52-week high), +7.1% (delivery rise) and +3.6% (reversal) a year,
+  with worst falls of 19–23%.
+- **None beat equal weight by more than luck, before or in the vault.** In the vault the Sharpe gaps
+  were −0.21 (z −0.69), +0.04 (z +0.15) and −0.11 (z −0.40). Before it, 52-week high led by 0.15
+  (z +1.18) and delivery rise by 0.06 (z +0.49); reversal trailed by 0.49 (z −4.25).
+- **Three on one shared vault is a small check, not a calibration.** The results move together
+  (all three were held to the same two years), so "3 of 3 inside" says the ranges were not too
+  narrow this time; the synthetic test in finding 5 is the evidence that they are calibrated. Two of
+  the three came in below their forecasts, and the ranges were wide enough (about ±1.3 Sharpe)
+  that only a large miss could have shown up.
+
 ## Quick start
 
 ```bash
 uv sync
-BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones, forecast, strategies
+BE_LAKE_DIR=/path/to/lake uv run be report core   # topics: core, costs, universe, zones, forecast, strategies, verdict
 uv run python scripts/build_site.py                # site/index.html from docs/data
 uv run pytest
 ```
