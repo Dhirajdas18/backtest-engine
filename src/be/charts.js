@@ -4,11 +4,11 @@
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const narrow = () => el("v-cover").clientWidth < 560;
   const base = (x, y, extra = {}) => Object.assign({
-    margin: { l: 64, r: 16, t: 8, b: narrow() ? 110 : 80 },
+    margin: { l: 64, r: 16, t: 8, b: narrow() ? 140 : 80 },
     paper_bgcolor: css("--surface"), plot_bgcolor: css("--surface"),
     font: { family: getComputedStyle(document.body).fontFamily, color: css("--text-2"), size: 12 },
     xaxis: Object.assign({ gridcolor: css("--grid") }, x), yaxis: Object.assign({ gridcolor: css("--grid") }, y),
-    legend: { orientation: "h", x: 0, y: narrow() ? -0.32 : -0.22, yanchor: "top" } }, extra);
+    legend: { orientation: "h", x: 0, y: narrow() ? -0.5 : -0.22, yanchor: "top" } }, extra);
   const cfg = { displaylogo: false, responsive: true };
   const pct = "%{y:.1%}";
   function draw() {
