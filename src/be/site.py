@@ -16,6 +16,7 @@ ICON = (
     "%3C/svg%3E"
 )
 HERE = Path(__file__).parent
+CHARTS = (HERE / "charts.js").read_text(encoding="utf-8")
 LAB = (HERE / "lab.html").read_text(encoding="utf-8")
 PAGE = Template((HERE / "page.html").read_text(encoding="utf-8"))
 REPO = "https://github.com/Dhirajdas18/backtest-engine"
@@ -28,7 +29,16 @@ def lab_section(d: dict) -> str:
                for k, r in d.get("verdict", {}).items()}
     lab = lab.replace("$verdict", json.dumps(verdict, separators=(",", ":")))
     rest = {k: v for k, v in d.items() if k not in ("fc", "verdict")}
-    return lab.replace("$data", json.dumps(rest, separators=(",", ":")))
+    return lab.replace("$data", json.dumps(rest, separators=(",", ":"))) + charts_js(d)
+
+
+def charts_js(d: dict) -> str:
+    """The results charts (charts.js), drawn in the browser from the saved numbers."""
+    data = {"cal": d.get("fc", {}).get("calibration", []),
+            "verdict": {k: {x: r[x] for x in ("forecast", "actual", "ew")}
+                        for k, r in d.get("verdict", {}).items()}}
+    return ('\n<script id="be-charts" type="application/json">' + json.dumps(data) + "</script>\n"
+            "<script>\n" + CHARTS + "</script>")
 
 
 def method_section(_: dict) -> str:

@@ -16,4 +16,8 @@ def test_page_builds_from_committed_data():
     assert all(len(d["real"]["curves"][w]) == len(d["dates"]) for w in d["curves"])
     html = build_html(d)
     assert '"poison":"clean"' in html and "Engine lab" in html
+    for h in ("A synthetic vault you can open", "The real vaults: forecast against what happened"):
+        assert h in html
+    assert 'id="v-cover"' in html and 'id="v-real"' in html and '"calibration"' not in html
+    assert '"cal": [' in html
     assert set(d["curves"]) == {"50", "100", "200"}
